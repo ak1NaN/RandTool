@@ -1,9 +1,0 @@
-# Keep build, packaging, and preset scripts out of GitHub language statistics.
-*.bat -linguist-detectable
-*.cmd -linguist-detectable
-*.sh -linguist-detectable
-src/*.py -linguist-detectable
-
-# Count the plugin implementation without the test suites.
-src/test/** -linguist-detectable
-src/core/tests/** -linguist-detectable
