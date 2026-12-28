@@ -1,0 +1,92 @@
+RAND Tool 1.7.0 | Windows x64 and macOS
+ak1NaN
+
+If you just want to use the plugin, download the installer folder for
+your platform from Releases. You only need the tools below to build
+or test the plugin. The scripts do not install anything in FL Studio
+or change user presets.
+
+Windows x64
+-----------
+
+Install the Visual Studio 2022 Desktop development with C++ workload,
+including the MSVC x64 tools and a Windows SDK. Open a command prompt
+in src. Build.cmd locates MSVC through vswhere. You can also run it from
+the x64 Native Tools Command Prompt. In PowerShell, prefix each local
+command file with .\ (for example, .\Build.cmd test).
+
+    Build.cmd               Build the DLL and copy both plugin resources.
+    Build.cmd core          Test the shared controller engine.
+    Build.cmd test          Rebuild and run all tests, including Win32 UI tests.
+    Check-Windows.cmd       Run the same tests as Build.cmd test.
+    python Package.py       Package the Windows files and source in dist.
+
+The plugin binary is build\RAND Tool_x64.dll. Packaging requires Python
+3.9 or newer and uses only the standard library. You can give Package.py
+an empty output directory. It will not overwrite a conflicting package.
+Users of the packaged plugin do not need Python or Visual Studio.
+
+After running the tests, you can check another 1.7.0 build by passing its
+path to the test host.
+
+    build\WindowsCore.exe "build\RAND Tool_x64.dll"
+
+macOS
+-----
+
+Install the Xcode Command Line Tools and open a terminal in src.
+
+    bash Build-Mac.sh test   Build the universal plugin and run its tests.
+    bash Package-Mac.sh      Build, test and prepare a copy-install folder.
+
+Package-Mac.sh includes README-macOS.txt as README.txt. The build contains
+both arm64 and x86_64. The test script runs on the native architecture
+first. If the other architecture is available, the script also tests it
+and compares the two output streams byte for byte.
+
+The release packages contain separate Apple silicon and Intel builds.
+Both retain the filename RAND Tool_x64.dylib expected by FL Studio.
+To extract them from the universal build, use the following commands
+in src. Each output directory must be new.
+
+    mkdir -p arm64 x86_64
+    xcrun lipo "build-mac/RAND Tool_x64.dylib" -thin arm64 -output "arm64/RAND Tool_x64.dylib"
+    xcrun lipo "build-mac/RAND Tool_x64.dylib" -thin x86_64 -output "x86_64/RAND Tool_x64.dylib"
+    codesign --verify --strict "arm64/RAND Tool_x64.dylib"
+    codesign --verify --strict "x86_64/RAND Tool_x64.dylib"
+
+Use one copy of the packaged folder per architecture. Replace its universal
+library with the matching file and update the architecture in README.txt.
+Keep the preset, Plugin.nfo and LICENSE-fpsdk.txt together with the plugin.
+
+Project structure and compatibility
+-----------------------------------
+
+Engine.hpp, FL.hpp, SyncClock.hpp and core implement the shared controller
+and display model. macOS/Panel.hpp contains cross-platform C++ code for
+panel coordinates, gestures and link removal. core/windows implements
+native Windows drawing, controls and resizing. Text input messages stay
+inside the Seed field. FL Studio owns the links created through its
+Link to controller dialog.
+
+The 18 public parameters keep their original order. Seed, Waveform, Shape,
+Pulse Width and Repeat use indices 9, 14, 15, 16 and 17. Controller output
+ranges from 0 to 65536. The engine reads RNT1 records, old single-output
+and eight-output states, and saved controller names. Repeat uses v7 state.
+
+Testing
+-------
+
+Both platforms use test/ControllerCases.hpp and test/StressCases.hpp.
+test/FLReference.hpp contains five reference traces captured from FL Studio,
+each with 384 points. test/WindowsViews.hpp checks native menus, Seed input,
+DPI handling, resource use and window teardown.
+
+test/Parity.cpp covers 128 cases and 1,048,576 ticks. The original Windows
+1.5.1 sequence serves as the compatibility reference. Its SHA-256 digest is
+
+    8be14ee80c3582f6e6aff6b3fa2a4debc5d735442a3b4f92d3d53c7a307b9e94
+
+The test hosts load the actual plugin and use hidden windows for UI checks.
+Before distribution, use a blank FL Studio project to check links, playback,
+rendering, saving and reopening. README.txt includes a four-beat example.
