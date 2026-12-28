@@ -14,7 +14,7 @@ RAND Tool 提供 [5 种周期波形和 4 种随机波形](#波形一览)，通�
 ## 下载与安装
 
 | 下载 1.7.0（ZIP） |
-| --- | --- |
+| --- |
 | [macOS · Apple 芯片][arm] |
 | [macOS · Intel][intel] |
 | [Windows · x64][win] |
