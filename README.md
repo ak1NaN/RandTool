@@ -71,6 +71,20 @@ Plugins\Fruity\Effects\
 
 </details>
 
+## 性能表现
+
+RAND Tool 的音频直通延迟为 **0 ms（0 个采样）**。关闭面板后，调制仍会继续。
+
+| 单核 CPU 额外占用 | RAND Tool 1.7.0 | Ableton Live LFO |
+| --- | ---: | ---: |
+| 关闭面板（相对空工程） | 0.96% | 2.23% |
+| 打开面板（相对空工程） | 11.36% | 12.45% |
+| 界面开销（打开与关闭之差） | 10.40% | 10.22% |
+
+**测试环境**　Apple M2，macOS，采样率 44.1 kHz，缓冲区 512 个采样，120 BPM。
+
+测试时，每个宿主只加载一个调制器实例，使用 **Random** 波形控制一个声像旋钮，**Sync** 设为 1/4。RAND Tool 在 FL Studio 2026 中测了六轮，表中列出平均值。LFO 的数据来自同一台 Mac 上 Ableton Live 12.4.6 的一次测试。
+
 ## 源码与构建
 
 [下载 macOS 和 Windows 完整源码][source] · [构建与测试](src/BUILD.txt) · [fpsdk 接口许可](src/LICENSE-fpsdk.txt)
