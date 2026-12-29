@@ -85,6 +85,16 @@ RAND Tool 的音频直通延迟为 **0 ms（0 个采样）**。关闭面板后�
 
 测试时，每个宿主只加载一个调制器实例，使用 **Random** 波形控制一个声像旋钮，**Sync** 设为 1/4。RAND Tool 在 FL Studio 2026 中测了六轮，表中列出平均值。LFO 的数据来自同一台 Mac 上 Ableton Live 12.4.6 的一次测试。
 
+| 延迟实测 | 计时区间 | 采样数 | 时间 |
+| --- | --- | ---: | ---: |
+| RAND Tool 1.7.0 | 整拍到 FL 原生参数更新 | 0 | 0 ms |
+| Ableton Live LFO | 整拍到 VST3 参数更新 | 0–1 | 0–0.023 ms |
+| RAND Tool → A1StereoControl | 收到控制值到输出增益变化 | 0 | 0 ms |
+| RAND Tool → Fruity Balance | 收到控制值到音量开始变化 | 1 | 0.023 ms |
+| Fruity Balance（96 PPQ） | 收到控制值到音量稳定 | 10–230 | 0.227–5.215 ms |
+| Fruity Balance（192 PPQ） | 收到控制值到音量稳定 | 10–115 | 0.227–2.608 ms |
+| Fruity Balance（384 PPQ） | 收到控制值到音量稳定 | 10–57 | 0.227–1.293 ms |
+
 ## 源码与构建
 
 [下载 macOS 和 Windows 完整源码][source] · [构建与测试](src/BUILD.txt) · [fpsdk 接口许可](src/LICENSE-fpsdk.txt)
