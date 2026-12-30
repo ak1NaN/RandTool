@@ -4,11 +4,6 @@
 
 
 
-<p>
-  <img src="docs/sine.png" width="49%" alt="67">
-  <img src="docs/random.png" width="49%" alt="325">
-</p>
-
 RAND Tool 提供 [5 种周期波形和 4 种随机波形](#波形一览)，通过 FL Studio 的**内部控制器**驱动参数。一条曲线可以带动多个旋钮，切换波形也会保留链接。插件本身不改变音频，无需设置 MIDI 端口、安装脚本或创建自动化剪辑。其使用方式类似peak controller，但面板操作更像live的lfo。
 
 ## 下载与安装
