@@ -11,7 +11,7 @@ static void closeValue(double got,double wanted,double tolerance=1.e-10){
 }
 
 static void loops(){
-    Parameters p;p.set(Sync,1.);
+    Parameters p;p.set(Waveform,0.);p.set(Sync,1.);
     Config c(p.snapshot());
     assert(c.evolving&&c.beats()==4.);
     // The host reports its sample discontinuity one tick AFTER the
@@ -50,7 +50,7 @@ static void loops(){
     std::puts("PASS: projected and reported wraps, 24 divisions, shifted phase, odd loop lengths and legacy replay.");
 }
 static void control(){
-    Parameters p;Config c(p.snapshot());
+    Parameters p;p.set(Waveform,0.);Config c(p.snapshot());
     Motion m;
     auto freeStep=[&](double dt,uint32_t trigger=0){return m.step(c,dt,0,120,4,false,false,trigger);};
     const double first=freeStep(0);
@@ -78,7 +78,7 @@ static void control(){
     std::puts("PASS: hold across changing Depth, transport continuity, free retrigger and sync restart.");
 }
 static void glide(){
-    Parameters p;p.set(Rate,rateN(1.));p.set(Smooth,.12);
+    Parameters p;p.set(Waveform,0.);p.set(Rate,rateN(1.));p.set(Smooth,.12);
     Config c(p.snapshot());
     Motion m;
     auto next=[&](double dt){return m.step(c,dt,0,120,4,false,false,0);};
@@ -107,7 +107,7 @@ static void glide(){
     std::puts("PASS: analytic Smooth edge, live filter behind Hold and six Jitter rates.");
 }
 static void partition(){
-    Parameters p;
+    Parameters p;p.set(Waveform,0.);
     for(double rate:{.0,1.,7.,40.,400.})for(double jitter:{.0,.01,.24,1.})for(double smooth:{.01,.12,.5,1.}){
         p.set(Rate,rateN(rate<=40.?rate:rate*.1));p.set(Boost,rate>40.);p.set(Jitter,jitter);p.set(Smooth,smooth);
         Config c(p.snapshot());
@@ -127,7 +127,7 @@ static void partition(){
 // Across a partial cycle at a loop boundary the new level can arrive at
 // the wrap itself. Check the exact amount of time spent at each level.
 static void wrappedGlide(){
-    Parameters p;p.set(Sync,1.);p.set(Smooth,.12);
+    Parameters p;p.set(Waveform,0.);p.set(Sync,1.);p.set(Smooth,.12);
     Config c(p.snapshot());
     for(int div:{10,17}){
         c.division=div;

@@ -7,32 +7,42 @@ if /i not "%VSCMD_ARG_TGT_ARCH%"=="x64" (
 if /i not "%VSCMD_ARG_TGT_ARCH%"=="x64" call "%VSROOT%\VC\Auxiliary\Build\vcvars64.bat" >nul
 if errorlevel 1 goto failed
 if not exist build mkdir build
-set "opts=/nologo /std:c++17 /fp:precise /O1 /MT /GL /Gw /Gy /permissive- /EHsc /W4 /utf-8 /DUNICODE /D_UNICODE /D_WIN32_WINNT=0x0A00 /D_CRT_SECURE_NO_WARNINGS /Fo:build\"
-set "libs=user32.lib gdi32.lib gdiplus.lib comctl32.lib ole32.lib"
-if /i "%~1"=="core" goto core
-rc /nologo /fo build\RunTool.res RunTool.rc || goto failed
-cl %opts% /DNDEBUG /guard:cf /LD core\windows\WinEditor.cpp /Fe:"build\RAND Tool_x64.dll" /link build\RunTool.res /LTCG /OPT:REF,ICF /incremental:no /Brepro /guard:cf %libs% || goto failed
-copy /B /Y "assets\RAND Tool.fst" "build\RAND Tool.fst" >nul || goto failed
-copy /B /Y "assets\Plugin.nfo" "build\Plugin.nfo" >nul || goto failed
+set "opts=/nologo /std:c++17 /fp:precise /O2 /MT /GL /Gw /Gy /permissive- /EHsc /W4 /utf-8 /DUNICODE /D_UNICODE /D_WIN32_WINNT=0x0A00 /D_CRT_SECURE_NO_WARNINGS /I. /Fo:build\"
+set "libs=user32.lib gdi32.lib comctl32.lib shell32.lib ole32.lib uuid.lib shlwapi.lib advapi32.lib"
+set "target=RE RAND Tool_x64.dll"
+rc /nologo /fo build\RERand.res RERand.rc || goto failed
+cl %opts% /DNDEBUG /guard:cf /LD windows\WinEditor.cpp /Fe:"build\%target%" /link build\RERand.res /LTCG /OPT:REF,ICF /incremental:no /Brepro /guard:cf %libs% || goto failed
+copy /B /Y "assets\RE RAND Tool.fst" "build\RE RAND Tool.fst" >nul || goto failed
+copy /B /Y assets\Plugin.nfo build\Plugin.nfo >nul || goto failed
+copy /B /Y skins\Light.rertskin build\Light.rertskin >nul || goto failed
+copy /B /Y skins\Dark.rertskin build\Dark.rertskin >nul || goto failed
 if /i not "%~1"=="test" goto success
 cl %opts% /UNDEBUG core\tests\Motion.cpp /Fe:build\Motion.exe || goto failed
-cl %opts% /UNDEBUG test\Checks.cpp /Fe:build\Checks.exe /link %libs% || goto failed
-cl %opts% /UNDEBUG test\Parity.cpp /Fe:build\Parity.exe /link ole32.lib || goto failed
-:core
-cl %opts% /UNDEBUG test\WindowsCore.cpp /Fe:build\WindowsCore.exe /link ole32.lib || goto failed
+cl %opts% /UNDEBUG core\tests\StrayAudit.cpp /Fe:build\StrayAudit.exe || goto failed
+cl %opts% /UNDEBUG test\WindowsCore.cpp /Fe:build\WindowsCore.exe /link %libs% || goto failed
+cl %opts% /UNDEBUG test\WindowsUI.cpp /Fe:build\WindowsUI.exe /link build\RERand.res gdiplus.lib %libs% || goto failed
+cl %opts% /UNDEBUG test\Parity.cpp /Fe:build\Parity.exe /link %libs% || goto failed
+cl %opts% /UNDEBUG test\EngineMatch.cpp /Fe:build\EngineMatch.exe /link %libs% || goto failed
+cl %opts% /UNDEBUG test\PresetExchange.cpp /Fe:build\PresetExchange.exe /link %libs% || goto failed
+cl %opts% /UNDEBUG test\LegacyImport.cpp /Fe:build\LegacyImport.exe /link %libs% || goto failed
 cd build || goto failed
-WindowsCore.exe || goto failed
-if /i "%~1"=="core" goto success
-WindowsCore.exe ".\RAND Tool_x64.dll" || goto failed
 Motion.exe || goto failed
-Checks.exe || goto failed
-Parity.exe ".\RAND Tool_x64.dll" parity.bin || goto failed
-powershell.exe -NoProfile -NonInteractive -Command "$ErrorActionPreference='Stop';$sha=[System.Security.Cryptography.SHA256]::Create();$h=$sha.ComputeHash([System.IO.File]::ReadAllBytes([System.IO.Path]::GetFullPath('parity.bin')));if([System.BitConverter]::ToString($h).Replace('-','') -ne '8BE14EE80C3582F6E6AFF6B3FA2A4DEBC5D735442A3B4F92D3D53C7A307B9E94'){exit 1}" || goto failed
-echo PASS  Original 1.5.1 random stream matches. All RAND Tool 1.7.0 Windows tests passed.
+StrayAudit.exe || goto failed
+WindowsCore.exe ".\%target%" || goto failed
+WindowsUI.exe ".\%target%" || goto failed
+Parity.exe ".\%target%" parity.bin || goto failed
+EngineMatch.exe ".\%target%" wave-matrix.bin || goto failed
+if not exist exchange mkdir exchange
+cd exchange || goto failed
+..\PresetExchange.exe write || goto failed
+..\PresetExchange.exe read || goto failed
+cd .. || goto failed
+powershell.exe -NoProfile -NonInteractive -Command "$ErrorActionPreference='Stop';if((Get-FileHash -LiteralPath 'parity.bin' -Algorithm SHA256).Hash -ne '8BE14EE80C3582F6E6AFF6B3FA2A4DEBC5D735442A3B4F92D3D53C7A307B9E94'){exit 1};if((Get-FileHash -LiteralPath 'wave-matrix.bin' -Algorithm SHA256).Hash -ne '67E3D9D29F5A164A66BF6C7874036A819698F8579FBE9F31380BC460924F4A55'){exit 1}" || goto failed
+echo All Windows controller and UI checks passed.
 :success
 popd
 exit /b 0
 :failed
 popd
-echo RAND Tool build or test failed. Use the x64 Visual Studio C++ tools with a Windows SDK.
+echo Build or test failed. Use Visual Studio x64 C++ tools and a Windows SDK.
 exit /b 1

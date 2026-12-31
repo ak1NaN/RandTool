@@ -3,7 +3,7 @@
 void repeatState(Factory make){
     using namespace sml;
     Host h{};Handle fx(make(&h,20));auto* f=fx.get();
-    assert(!get(f,Repeat)&&f->info->params==18);
+    assert(!get(f,Repeat)&&f->info->params==20);
     assert(run::parameterIndex(Seed)==9&&run::parameterIndex(Waveform)==14&&run::parameterIndex(Repeat)==17);
     assert(name(f,0,17)=="Repeat"&&name(f,1,17,0)=="Off"&&name(f,1,17,65536)=="On");
     assert(f->Dispatcher(fl::GetParamInfo,17,0)==1);
@@ -12,7 +12,12 @@ void repeatState(Factory make){
     for(int mode:{0,1,2,3}){
         loadRecord(f,old);
         if(mode&1)loadExtended(f,legacy);
-        if(mode&2){set(f,Waveform,65536);set(f,Jitter,42360);set(f,Smooth,40000);}
+        if(mode&2){
+            set(f,Waveform,65536);set(f,Jitter,42360);set(f,Smooth,40000);
+            auto oldGlider=dump(f);assert(oldGlider[4]==8);
+            oldGlider.erase(oldGlider.begin()+156,oldGlider.begin()+172);oldGlider[4]=6;
+            loadRecord(f,oldGlider);assert(dump(f)==oldGlider);
+        }
         const auto original=dump(f);assert(!get(f,Repeat));
         set(f,Repeat,65536);const auto enabled=dump(f);
         assert(enabled.size()==((mode&1)?548:160)&&enabled[4]==7&&enabled[156]==1);

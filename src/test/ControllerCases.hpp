@@ -95,6 +95,8 @@ void apply(Fx* fx,const run::Saved& data,ULONG size=sizeof(run::Saved)){
     fx->SaveRestoreState(stream,FALSE);stream->Release();
 }
 void start(Fx* p){
+    // These fixtures use the 76-byte, Random-only version-4 record.
+    set(p,sml::Waveform,0);
     auto initial=read(p);
     assert(!initial.run);initial.run=1;apply(p,initial);
 }
@@ -103,17 +105,21 @@ void identity(Factory make){
     assert(!make(nullptr,0));
     std::vector<Handle> all;
     std::set<std::string> labels;
-    std::set<int> seeds;
     for(int i=0;i<64;i++){
         all.emplace_back(make(&host,1000+i));
         auto* f=all.back().get();
         assert(f&&f->editor==nullptr&&f->tag==1000+i&&f->info);
         assert(f->info->version==1&&f->info->controllers==1&&f->info->params==sml::exposedCount);
         assert((f->info->flags&(fl::NoProcess|fl::WantTick))==(fl::NoProcess|fl::WantTick));
-        assert(std::string(f->info->name)=="RAND Tool");
+        assert(std::string(f->info->name)=="RE RAND Tool");
         assert(labels.insert(name(f,7,0)).second);
         for(int out=1;out<9;++out)assert(name(f,7,out).empty());
-        assert(seeds.insert(get(f,sml::Seed)).second);
+        assert(get(f,sml::Waveform)==8192&&get(f,sml::Seed)==67);
+        assert(name(f,1,run::parameterIndex(sml::Waveform),8192)=="Sine");
+        for(auto w:{sml::Wave::Random,sml::Wave::Bin,sml::Wave::Stray,sml::Wave::Glider}){
+            set(f,sml::Waveform,int(w)*8192);
+            assert(get(f,sml::Seed)==67);
+        }
         start(f);f->NewTick();
         assert(host.lastTag==f->tag&&host.count==i+1);
     }
@@ -121,11 +127,14 @@ void identity(Factory make){
     Handle replacement(make(&host,123));assert(name(replacement.get(),7,0)=="ID 02");
     assert(name(all[0].get(),7,0)=="ID 01");
     assert(name(all[2].get(),7,0)=="ID 03");
-    assert(get(all[0].get(),sml::Seed)==13);
+    assert(get(replacement.get(),sml::Waveform)==8192&&get(replacement.get(),sml::Seed)==67);
+    set(all[0].get(),sml::Seed,819);
+    set(all[0].get(),sml::Waveform,int(sml::Wave::Glider)*8192);
+    assert(get(all[0].get(),sml::Seed)==819&&get(all[2].get(),sml::Seed)==67);
     assert(set(all[0].get(),sml::Depth,12345)==12345);
     assert(get(all[2].get(),sml::Depth)==65536);
     assert(host.queries==0&&host.edits==0&&host.dirty==0);
-    std::puts("PASS  factory, 64 controllers with distinct seeds, slot reuse and isolation");
+    std::puts("PASS  factory, 64 independent controllers, Sine and Seed 67, slot reuse and isolation");
 }
 void automation(Factory make){
     Host host{};Handle h(make(&host,42));auto* f=h.get();
@@ -150,11 +159,12 @@ void automation(Factory make){
     f->Eff_Render(dst,dst,513);assert(!std::memcmp(src,dst,sizeof src));
     f->Eff_Render(nullptr,nullptr,0);
     int msg=0x00007fb0;f->MIDIIn(msg);assert(msg==0x00007fb0);
-    std::puts("PASS  18 parameters and labels, conversion vs. update, audio pass-through and no MIDI interception");
+    std::puts("PASS  20 parameters and labels, conversion vs. update, audio pass-through and no MIDI interception");
 }
 void seedRange(Factory make){
     Host host{};Handle h(make(&host,43));
     auto* f=h.get();
+    set(f,sml::Waveform,0);
     for(int value=0;value<=65535;++value){
         int raw=int(std::lround(65536.*sml::fromPlain(sml::Seed,value)));
         assert(set(f,sml::Seed,raw)==raw);
@@ -232,13 +242,14 @@ void clocks(Factory make){
     f->Dispatcher(fl::SetPlaying,0,0);f->NewTick();assert(h.queries==4);
     std::puts("PASS  48 kHz tick clock, Hold, bypass, slot enable, inverted range, 3/4 sync, seek and stopped transport");
 }
-#include "macOS/Benchmark.hpp"
+#include "engine/Benchmark.hpp"
 #include "Sync.hpp"
 
 void backward(Factory make){
     Host old{},other{};
     Handle a(make(&old,1)),b(make(&other,2));
     auto* f=a.get();
+    set(f,sml::Waveform,0);
     auto init=read(f);
     assert(init.outputs==1&&init.version==4);
     auto state=init;state.run=1;
@@ -298,6 +309,7 @@ ExtendedState multi(Fx* f){
 void compatibility(Factory make){
     Host h{};Handle first(make(&h,20)),second(make(&h,40));
     auto* f=first.get();
+    set(f,sml::Waveform,0);
     auto original=read(f);
     auto data=multi(f);
     for(ULONG n=0;n<sizeof data;++n)loadExtended(f,data,n);
@@ -322,13 +334,17 @@ void compatibility(Factory make){
     assert(h.kills==0&&h.changes==0&&h.dirty==0);
     std::puts("PASS  1.4 sessions preserve all eight routes and saved names, 464 truncations and bad metadata rejected");
 }
-#include "macOS/WaveChecks.hpp"
-#include "macOS/RepeatChecks.hpp"
+#include "engine/WaveChecks.hpp"
+#include "engine/RepeatChecks.hpp"
+#include "engine/ShapeChecks.hpp"
+#include "engine/ContinuousChecks.hpp"
 #include "FLReference.hpp"
 void verifyControllers(Factory make){
     identity(make);automation(make);seedRange(make);roundtrip(make);clocks(make);precision(make);
     backward(make);compatibility(make);waveFiles(make);formTest(make);
     repeatState(make);repeatPosition(make);repeatControls(make);repeatMath();
+    shapeState(make);measuredControls(make);steppedRepeat(make);steppedIntegral();
+    continuousDraws(make);continuousResponse();
     compareToFL(make);bench(make);
 }
 }

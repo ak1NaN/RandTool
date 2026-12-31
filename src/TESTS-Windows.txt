@@ -1,0 +1,128 @@
+RE RAND Tool 1.8.1, Windows x64
+Release verification, 2026-12-31
+
+Release binary
+  RE RAND Tool_x64.dll
+  1761792 bytes, PE32+ AMD64 DLL
+  SHA-256 75965226b0b611938d54fd8e56b2e8013b18b7d3bcaa9a26240bab11ae06d11d
+  Single exported symbol CreatePlugInstance
+  20 FL parameters, one internal controller by default, no MIDI port
+  Native NoProcess flag. Audio passes unchanged. No requested audio delay.
+
+Factory settings
+  The default waveform is Sine. Each new instance starts with Seed 67
+  independent of the controller ID. Random, Bin, Stray and Glider share
+  that instance's seed. Switching waveforms keeps a manually set seed.
+  Initialize and the Default preset restore Sine and Seed 67. The tests
+  check all four random modes on 64 instances and a reused controller ID.
+
+Environment and limits
+  Apple M2, macOS 15.7.9, LLVM-MinGW 20261215 (Clang 23.1.8, UCRT).
+  The Windows PE tests ran via Wine 7.7 (WineskinCX 22.1.1), using private
+  x64 prefixes. The test program implements the host side of the native
+  interface, including timing, parameter and internal controller callbacks.
+  A second prefix was used to load the packaged DLL from the expected
+  Program Files directory, with no extra C++ runtime DLLs beside it.
+  Both final verification runs exited normally, including wineserver.
+
+  There was no Windows copy of FL Studio in the test environment. Actual
+  FL discovery, wrapper behavior, project routing, PDC and end-to-end
+  latency on Windows remain unmeasured. Native Windows performance cannot
+  be inferred from a Wine microbenchmark. These checks do not establish
+  identical timing across DAWs or identical output to Ableton Live.
+
+Cross-platform controller comparison
+  Compared both macOS architectures, Windows 1.8.0 and the original and
+  compact Windows 1.8.1 DLLs using the same explicit settings.
+  EngineMatch recorded a signed 32-bit code for each tick. A value of -1
+  records that no write was sent. Nine waves, 96 scenarios per wave and
+  4096 ticks each gave 3538944 records, all equal byte for byte.
+  Sample rates were 44100, 48000, 96000 Hz. PPQs were 48, 96, 192, 384,
+  960. Cases vary rate, tempo, Sync, Repeat, shape, Steps, range, phase,
+  Jitter, Smooth, Hold, bypass, slot enable and position changes.
+  SHA-256 67e3d9d29f5a164a66bf6c7874036a819698f8579fbe9f31380bc460924f4a55
+
+  Parity recorded 128 legacy Random scenarios with 1048576 ticks and
+  732737 controller events. The file matched the Windows 1.7.0 DLL.
+  SHA-256 8be14ee80c3582f6e6aff6b3fa2a4debc5d735442a3b4f92d3d53c7a307b9e94
+
+  LegacyImport loaded each earlier Windows DLL (1.7.0, 1.8.0 and the
+  first 1.8.1 build) alongside this build. The 216 cases per DLL included
+  all nine waveforms. All 648 saved states were preserved byte for byte
+  and held controller levels matched on all 995328 ticks. The former
+  default Random state also round-tripped for each preceding DLL.
+  FL uses the original plugin name when looking up existing projects.
+  The new browser entry also matched the copy-only upgrade of the old .fst.
+
+  Both platforms wrote and read nine 300-byte presets in both directions,
+  including Unicode paths and per-wave Jitter and Smooth. The file hashes
+  matched. No user presets or projects were used.
+
+Behavior and stress
+  All 65536 seeds round-trip through automation and saved state.
+  Repeat matched 659456 ticks across 512 configurations.
+  81 simulated native Sync runs covered 44.1, 48, 96 kHz, 96/384/960 PPQ,
+  three tempos and three note divisions. 24 divisions were also exercised
+  in clock tests. An existing bank of 666 static LFO reference readings
+  matched after controller rounding. The references came from the earlier
+  macOS investigation. They do not compare unseeded random sequences.
+  The tests reject malformed states and preserve legacy eight-output data.
+
+  128 simulated instances ran 24000 ticks each with 960 PPQ, 300 BPM
+  and rates up to 400 Hz. Concurrent state tests included 20000 changes.
+  Scope checks covered 8080 slowdown frames at 100 percent Jitter, 2268
+  Rate changes, 181458 traces, 1319 time wraps and a fixed 3-second span.
+
+Windows UI
+  The factory DLL was opened and closed in 48 native child-window cycles.
+  Simulated messages to the test windows exercised the power toggle,
+  Run/Stop, Hold, Sync, x10, knob drag, fine drag, wheel, typed Seed,
+  clear-link confirmation, preset and skin drops, and all nine waves.
+  The screenshots are renders from the test windows, not FL screenshots.
+
+  Additional tests compiled the same editor sources directly to inspect
+  controls, native menu items and dialog setup. They checked 7 Zoom sizes
+  at 9 simulated DPI scales, five-digit Seed fit, ID and Run retention,
+  1024 drag events at the former grip, and file and theme preferences.
+  At 7 zooms and 3 DPIs, partial repaints of knobs and waveform matched
+  complete repaints pixel for pixel. Native file dialog configuration
+  succeeded. Actual user selection in FL was not automated.
+
+Font comparison
+  Both regular and bold Inter subsets are byte-identical to the Mac
+  source. The main panel uses embedded glyph coverage. No separate
+  font installation or font download is required.
+
+  The embedded glyph data shrank from 3767898 to 1258458 bytes.
+  Compared resource 102 in the packaged DLL with the previous 1.8.1
+  DLL. All 25075 masks, their placements and 11282854 coverage bytes
+  were identical. Directly compared 912 full panel renders with matching
+  settings across the 37 sizes plus one custom DPI, two palettes and
+  12 states. No pixel changed. A shared size block is released when its
+  last editor surface goes away. Decoding does not run on controller ticks.
+  At 396 x 288, one decoded page used 118928 bytes of table and pixel
+  storage. The median decode took 4.82 ms in 21 Wine trials. This is a
+  one-time UI measurement, unrelated to controller or audio latency.
+
+  Earlier Mac comparison of these masks
+  Rendered the same Random panel (Seed 12345, Repeat on) from the Mac
+  and Windows drawing code in both themes. Seven zooms and nine DPI
+  settings yielded 37 distinct pixel sizes per theme, from 264 x 192
+  through 2376 x 1728. We compared 29 rectangular label regions in sRGB.
+  Their pooled mean absolute difference was below 0.001 levels per
+  8-bit color channel in each theme. This is a rendering fixture, not
+  a claim of pixel identity in every FL Studio or monitor configuration.
+
+  Additional checks exercised all nine waveform names, a negative
+  offset, decimal limits, bypass and five-digit seeds. For very wide
+  numbers, glyph width uses two-percent increments while positioning
+  uses the full measured width. Custom DPI can use vector outlines.
+  System menus, file dialogs and active text input use Win32 controls.
+
+Suggested Windows host check
+  Start a disposable project. Load the new .fst in an empty mixer slot.
+  Link an FL knob to ID 01, press Run, and add a second instance.
+  Check ID 02 is independent. Select Random, then try 1/4 Sync, Seed 12345 and Repeat.
+  Play twice from song start. Reopen the project and verify both links.
+  Switch Light Theme and Zoom, then save and reload a .rertpreset.
+  For a migrated project, verify a separate copy before retiring 1.7.

@@ -19,31 +19,27 @@ inline bool iequal(const char* a,const char* b)noexcept{
 #endif
 }
 constexpr double pi=3.14159265358979323846;
-constexpr unsigned channel=16,ccNumber=119,tickHz=1000;
-constexpr int routeCount=10, defaultRoute=0, unassignedRoute=-1;
-static_assert(routeCount<32 && ccNumber<120 && ccNumber+1>=routeCount);
-// Keep the original seed sequence for CCs 119..112. The tenth value
-// crosses 65535, so wrap it into the saved 16-bit seed range.
-constexpr int initialSeed(int lane)noexcept{return (13+7919*lane)&0xffff;}
-constexpr bool validRoute(int lane)noexcept{return lane>=0 && lane<routeCount;}
-// An unclaimed editor previews CC 119. Only Run, Map or a manual choice
-// takes ownership. Never substitute the next free CC behind the panel.
-constexpr int displayedRoute(int lane)noexcept{return lane==unassignedRoute?defaultRoute:lane;}
-constexpr int ccFor(int lane)noexcept{return validRoute(lane)?int(ccNumber)-lane:-1;}
+// A new device and the Default preset use the same values on every lane.
+constexpr uint32_t defaultSeed=67;
 // Stable IDs from the prototype. Empty IDs are not exposed or automated.
-enum Id:unsigned {Rate=1,Sync,Division,Boost,Depth,Offset,Phase,Jitter=10,Smooth,Seed,Hold,Bypass=17,
-                  Minimum=19,Maximum,Waveform,Skew,PulseWidth,Repeat,Count};
+enum Id:unsigned {Rate=1,Sync,Division,Boost,Depth,Offset,Phase,LegacyOrigin=8,Jitter=10,Smooth,Seed,Hold,Bypass=17,
+                  Minimum=19,Maximum,Waveform,Skew,PulseWidth,Repeat,WaveShape,Steps,Count};
 constexpr int originalCount=14;
 constexpr Id listed[]={Rate,Sync,Division,Boost,Depth,Offset,Phase,Jitter,Smooth,Seed,Hold,Minimum,Maximum,Bypass,
-                       Waveform,Skew,PulseWidth,Repeat};
+                       Waveform,Skew,PulseWidth,Repeat,WaveShape,Steps};
 constexpr int exposedCount=int(sizeof(listed)/sizeof(listed[0]));
 enum class Wave : unsigned {Random,Sine,Triangle,Square,Up,Down,Bin,Stray,Glider,Count};
 constexpr unsigned waveCount=unsigned(Wave::Count);
+constexpr Wave defaultWave=Wave::Sine;
 constexpr const char* waves[waveCount]={"Random","Sine","Triangle","Square","Up","Down","Bin","Stray","Glider"};
 constexpr bool hasSeed(Wave w)noexcept{return w==Wave::Random||w>=Wave::Bin;}
 constexpr bool hasSkew(Wave w)noexcept{return w==Wave::Triangle||w==Wave::Up||w==Wave::Down;}
-constexpr bool stepped(Wave w)noexcept{return w==Wave::Random||w==Wave::Bin||w==Wave::Stray;}
-constexpr bool hardEdges(Wave w)noexcept{return stepped(w)||w==Wave::Square;}
+constexpr bool hasShape(Wave w)noexcept{return !hasSeed(w);}
+constexpr bool hasSteps(Wave w)noexcept{return w!=Wave::Random&&w!=Wave::Bin&&w!=Wave::Square;}
+constexpr bool stepped(Wave w,bool legacy=false)noexcept{
+    return w==Wave::Random||w==Wave::Bin||(legacy&&w==Wave::Stray);
+}
+constexpr bool hardEdges(Wave w,bool legacy=false)noexcept{return stepped(w,legacy)||w==Wave::Square;}
 inline Wave waveAt(double n)noexcept{
     return std::isfinite(n)?Wave(unsigned(std::clamp(n,0.,1.)*(waveCount-1)+.5)):Wave::Random;
 }
@@ -64,10 +60,10 @@ struct Spec {const char* name;const char* unit;int n;double start;};
 inline const Spec specs[Count]={
     {},{"Rate","Hz",0,rateN(1.)},{"Time Mode","",1,0},{"Sync Rate","",divCount-1,15./23},
     {"Rate x10","",1,0},{"Depth","%",0,1.},{"Offset","%",200,.5},{"Phase","%",100,0},{},{},
-    {"Jitter","%",100,0},{"Smooth","%",100,0},{"Seed","",65535,13./65535},{"Hold","",1,0},
+    {"Jitter","%",100,0},{"Smooth","%",100,0},{"Seed","",65535,defaultSeed/65535.},{"Hold","",1,0},
     {},{},{},{"Bypass","",1,0},{},{"Min","%",0,0},{"Max","%",0,1},
-    {"Waveform","",int(waveCount)-1,0.},{"Shape","%",200,.5},{"Pulse Width","%",92,.5},
-    {"Repeat","",1,0.}
+    {"Waveform","",int(waveCount)-1,unsigned(defaultWave)/double(waveCount-1)},{"Legacy Skew","%",200,.5},{"Pulse Width","%",92,.5},
+    {"Repeat","",1,0.},{"Shape","%",0,.5},{"Steps","",24,0.}
 };
 inline double norm(Id id,double n)noexcept{
     if(!std::isfinite(n))return specs[id].start;
@@ -79,6 +75,8 @@ inline double plain(Id id,double v)noexcept{
     switch(id){
         case Rate:return 40.*std::pow(n,8./3.);
         case Depth:case Minimum:case Maximum:return n*100.;
+        case WaveShape:return 200.*n-100.;
+        case Steps:return n>0.?25.-std::round(n*24.):0.;
         case Skew:case Offset:return std::round(200.*n)-100.;
         case PulseWidth:return 4.+std::round(92.*n);
         default:return std::round(n*specs[id].n);
@@ -89,7 +87,8 @@ inline double fromPlain(Id id,double x)noexcept{
     switch(id){
         case Rate:return rateN(x);
         case Depth:case Minimum:case Maximum:return norm(id,x*.01);
-        case Skew:case Offset:return norm(id,(x+100.)*.005);
+        case Steps:return x>=.5?norm(id,(25.-std::clamp(x,1.,24.))/24.):0.;
+        case WaveShape:case Skew:case Offset:return norm(id,(x+100.)*.005);
         case PulseWidth:return norm(id,(x-4.)/92.);
         default:return specs[id].n?norm(id,x/specs[id].n):0.;
     }
@@ -100,12 +99,13 @@ inline void format(Id id,double n,char* dest,size_t cap){
     else if(id==Division)std::snprintf(dest,cap,"%s",divisions[int(x)].label);
     else if(id==Sync)std::snprintf(dest,cap,"%s",x?"Sync":"Hz");
     else if(specs[id].n==1)std::snprintf(dest,cap,"%s",x?"On":"Off");
+    else if(id==Steps&&x==0.)std::snprintf(dest,cap,"Off");
     else if(id==Rate)std::snprintf(dest,cap,"%.7g",x);
     else std::snprintf(dest,cap,specs[id].n?"%.0f":"%.2f",x);
 }
 inline bool parse(Id id,const char* s,double& out){
     if(!s||!*s)return false;
-    if(id==Waveform||id==Division||specs[id].n==1)for(int i=0;i<=specs[id].n;++i){
+    if(id==Waveform||id==Division||id==Steps||specs[id].n==1)for(int i=0;i<=specs[id].n;++i){
         double v=double(i)/specs[id].n;
         char t[64]={};format(id,v,t,sizeof(t));
         if(iequal(s,t)){out=v;return true;}
@@ -139,6 +139,7 @@ struct Parameters {
     double get(Id p)const noexcept{return exposed(p)?getFor(p,(p==Smooth||p==Jitter)?active():Wave::Random):0.;}
     Values snapshot()const noexcept{
         Values v{};
+        v[LegacyOrigin]=fields[LegacyOrigin].load(std::memory_order_relaxed);
         v[Waveform]=fields[Waveform].load(std::memory_order_relaxed);
         const auto w=waveAt(v[Waveform]);
         for(Id id:listed)if(id!=Waveform)v[id]=getFor(id,w);
@@ -147,18 +148,24 @@ struct Parameters {
 };
 static_assert(std::atomic<double>::is_always_lock_free);
 struct Config {
-    bool sync=false,fast=false,hold=false,bypassed=false,evolving=true,repeat=false;
-    int division=15;uint32_t seed=13;
-    Wave wave=Wave::Random;
+    bool sync=false,fast=false,hold=false,bypassed=false,evolving=true,repeat=false,legacyOrigin=false;
+    int steps=0;
+    double bend=0.,exponent=1.;
+    int division=15;uint32_t seed=defaultSeed;
+    Wave wave=defaultWave;
     double skew=0.,pulse=.5;
     double rate=1,depth=1,offset=0,phase=0,jitter=0,smooth=0,lo=0,hi=1;
     explicit Config(const Values& v,bool continuing=true):evolving(continuing){
+        legacyOrigin=v[LegacyOrigin]>.5;
         sync=v[Sync]>.5;fast=!sync&&v[Boost]>.5;hold=v[Hold]>.5;bypassed=v[Bypass]>.5;
         division=int(plain(Division,v[Division]));seed=uint32_t(plain(Seed,v[Seed]));
         rate=plain(Rate,v[Rate])*(fast?10.:1.);
         depth=v[Depth];offset=v[Offset]*2.-1.;phase=v[Phase];jitter=v[Jitter];smooth=.200*v[Smooth];
         lo=v[Minimum];hi=v[Maximum];
         wave=waveAt(v[Waveform]);skew=2.*v[Skew]-1.;pulse=.04+.92*v[PulseWidth];
+        bend=hasShape(wave)?plain(WaveShape,v[WaveShape])*.01:0.;
+        exponent=1./(1.-.95*std::abs(bend));
+        steps=hasSteps(wave)?int(plain(Steps,v[Steps])):0;
         repeat=hasSeed(wave)&&v[Repeat]>.5;
     }
     double beats(double bar=4.)const noexcept{

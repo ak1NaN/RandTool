@@ -1,20 +1,19 @@
-# RAND Tool
+# RE RAND Tool
 
-**FL Studio 原生 LFO 调制器** by ak1NaN [下载 1.7.0](https://github.com/ak1NaN/RandTool/releases/tag/v1.7.0) 
+**FL Studio 原生 LFO 调制器** by ak1NaN [下载 1.8.1](https://github.com/ak1NaN/RandTool/releases/tag/v1.8.1)
 
 
 
-RAND Tool 提供 [5 种周期波形和 4 种随机波形](#波形一览)，通过 FL Studio 的**内部控制器**驱动参数。一条曲线可以带动多个旋钮，切换波形也会保留链接。插件本身不改变音频，无需设置 MIDI 端口、安装脚本或创建自动化剪辑。其使用方式类似peak controller，但面板操作更像live的lfo。
+RE RAND Tool 提供 [5 种周期波形和 4 种随机波形](#波形一览)，通过 FL Studio 的**内部控制器**驱动参数。一条曲线可以带动多个旋钮，切换波形也会保留链接。插件本身不改变音频，无需设置 MIDI 端口、安装脚本或创建自动化剪辑。其使用方式类似peak controller，但面板操作更像live的lfo。
 
 ## 下载与安装
 
-| 下载 1.7.0（ZIP） |
+| 下载 1.8.1（ZIP） |
 | --- |
-| [macOS · Apple 芯片][arm] |
-| [macOS · Intel][intel] |
-| [Windows · x64][win] |
+| [macOS 通用版（Apple 芯片和 Intel）][mac] |
+| [Windows x64][win] |
 
-由于使用了FL的原生SDK，不能像普通vst插件一样放到一般路径。解压后，需要**把整个 `RAND Tool` 文件夹**复制到 FL Studio 的原生效果器目录才可识别使用。
+由于使用了FL的原生SDK，不能像普通vst插件一样放到一般路径。解压后，需要**把整个 `RE RAND Tool` 文件夹**复制到 FL Studio 的原生效果器目录才可识别使用。
 
 **macOS**　打开访达，按 `⇧⌘G`，粘贴以下路径。如果FL版本不同，请把路径里的 `FL Studio 2026.app` 换成实际名称。
 
@@ -31,15 +30,15 @@ Plugins\Fruity\Effects\
 重新打开 FL Studio，使用plugin manager识别就行，和一般插件使用没有区别，但需注意若更新FL，可能要重新安装插件
 ## 连接旋钮（或其他可控位置）
 
-1. 在 RAND Tool 标题栏看一下实例编号，例如 **ID 01**
-2. 右击要控制的旋钮，选择 **Link to controller**。在 **Internal controller** 里找到编号对应的 RAND Tool，点 **Accept**。
-3. 在 RAND Tool 上点 **Run**。按钮变成 **Stop**，说明控制器正在运行。
+1. 在 RE RAND Tool 标题栏看一下实例编号，例如 **ID 01**
+2. 右击要控制的旋钮，选择 **Link to controller**。在 **Internal controller** 里找到编号对应的 RE RAND Tool，点 **Accept**。
+3. 在 RE RAND Tool 上点 **Run**。按钮变成 **Stop**，说明控制器正在运行。
 
 **第三方插件**　先动一下目标旋钮，再选 **Tools → Last tweaked → Link to controller**。
 
-**再连一个旋钮**　对新旋钮重复第 2 步，在确认前取消勾选 **Remove conflicts**，就能保留前面的链接。想要另一条独立曲线时，再加载一个 RAND Tool，按新的编号连接。
+**再连一个旋钮**　对新旋钮重复第 2 步，在确认前取消勾选 **Remove conflicts**，就能保留前面的链接。想要另一条独立曲线时，再加载一个 RE RAND Tool，按新的编号连接。
 
-**解除链接**　只断开一个旋钮时，在它的链接窗口中选中对应链接，点 **Reset → Accept**。要断开当前实例的所有链接，右击左上角的波形名，再左击 **Clear All** 确认。
+**解除链接**　只断开一个旋钮时，在它的链接窗口中选中对应链接，点 **Reset → Accept**。要断开当前实例的所有链接，右击 **Waveform** 下方的波形名，再左击 **Clear All** 确认。
 
 ## 波形一览
 
@@ -48,7 +47,7 @@ Plugins\Fruity\Effects\
 | 波形 | 变化方式 |
 | --- | --- |
 | **Sine** | 平滑往返，可从波峰、波谷或中点开始 |
-| **Triangle** | 匀速上升和下降，**Shape** 可移动峰值 |
+| **Triangle** | 匀速上升和下降，**Skew** 可移动峰值 |
 | **Square** | 在高低两档之间切换，**Pulse Width** 决定高值持续多久 |
 | **Up** / **Down** | 逐渐上升或下降，到周期末复位，**Shape** 可调弯曲程度 |
 | **Random** | 每个周期取一个新值，保持到下个周期 |
@@ -96,7 +95,6 @@ RAND Tool 的音频直通延迟为 **0 ms（0 个采样）**。关闭面板后�
 
 两个平台共用调制引擎和面板交互逻辑。进入 `src` 目录后，macOS 运行 `bash Build-Mac.sh test`，Windows 在命令提示符中运行 `Build.cmd test`。
 
-[arm]: https://github.com/ak1NaN/RandTool/releases/download/v1.7.0/RAND-Tool-1.7.0-macOS-Apple-Silicon.zip
-[intel]: https://github.com/ak1NaN/RandTool/releases/download/v1.7.0/RAND-Tool-1.7.0-macOS-Intel.zip
-[win]: https://github.com/ak1NaN/RandTool/releases/download/v1.7.0/RAND-Tool-1.7.0-Windows-x64.zip
-[source]: https://github.com/ak1NaN/RandTool/releases/download/v1.7.0/RAND-Tool-1.7.0-Source-Win-Mac.zip
+[mac]: https://github.com/ak1NaN/RandTool/releases/download/v1.8.1/RE-RAND-Tool-1.8.1-macOS.zip
+[win]: https://github.com/ak1NaN/RandTool/releases/download/v1.8.1/RE-RAND-Tool-1.8.1-Windows-x64.zip
+[source]: https://github.com/ak1NaN/RandTool/releases/download/v1.8.1/RE-RAND-Tool-1.8.1-Source-Win-Mac.zip

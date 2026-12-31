@@ -1,0 +1,225 @@
+RE RAND Tool 1.8.1 for macOS
+Validation notes
+
+This copy defaults to Sine with Seed 67 on every controller ID. Random,
+Bin, Stray and Glider share the current seed. Initialize and Default
+restore the factory settings. Loading a saved state restores its own
+waveform and seed. Tests cover 64 instances and a reused controller ID.
+
+From src, run these commands in a graphical macOS login session.
+
+    bash Build-Mac.sh test
+    python3 test/Upgrade.py
+    xcrun clang++ -O2 -std=c++17 -ffp-contract=off core/tests/StrayAudit.cpp -o build-mac/StrayAudit
+    build-mac/StrayAudit
+
+The release was built on an Apple M2 running macOS 15.7.9. The x86_64
+test programs ran through Rosetta on that Mac. Both slices passed local
+signature checks. The FL Studio and timing measurements below are from the previous
+1.8.1 build on the native Apple silicon host, version 26.1.4.5356.
+The automated tests for this revision use
+a simulated host. They do not launch FL Studio or change its settings.
+
+Reference observations
+
+Live 12.4.17, 44.1 kHz, 120 BPM. A meter on an idle mapped parameter
+read the normalized output, with Remote at 0 to 100 percent. The source
+tree includes numeric measurements. It needs no Live devices to run.
+
+  test/engine/MeasuredLFO.hpp
+  All 666 frozen phase, Shape and Steps observations agreed after rounding
+  to the 0 to 65536 integer range of the FL controller. This checks the
+  listed cases. Host scheduling, untested settings and parameter smoothing
+  in the receiving plug-in can change a moving parameter.
+
+  test/engine/ContinuousFixtures.hpp
+  Four independent phase sweeps per form yielded 80 Glider readings and
+  204 Stray readings. Glider is a reflected quartic. Its endpoints are
+  estimated from phase 0 and 50 percent. Stray has two segments per cycle
+  with fitted shared slopes. With the random values or slopes matched,
+  peak absolute differences were 0.000000235 and 0.000272 respectively.
+  This measures conditional shape only. RAND Tool keeps its own seed
+  sequence and does not predict the next random draw in Live.
+
+  Scope
+  Live showed approximately 3, 29.9 and 59.85 periods at 1, 10 and 20 Hz.
+  RAND Tool displays a fixed three seconds, giving 3, 30 and 60 periods.
+  At high density the trace becomes a band for unfiltered periodic waves.
+  Time-based history preserves earlier points across rate and wave changes.
+  This display window does not delay audio or controller output. The
+  controller still runs on the FL clock, which depends on tempo and PPQ.
+
+Regression coverage
+
+  512 Repeat configurations, 659456 matching ticks, 6400 randomized seeks
+  with Steps, Jitter and Smooth, plus 350 independent continuous-curve seeks.
+  The reference integrator in ContinuousChecks.hpp uses 65536 midpoint
+  samples per interval. Maximum error for 500 intervals was 0.00000649.
+  StrayAudit.cpp separately checks 180000 partial and complete intervals
+  against a slow bisection solver. Maximum error was 0.17 controller steps.
+
+  8080 frames after a jump from 400 to 0.1 Hz at full Jitter, 2268 rate
+  changes over all nine forms, 181458 traces and 20000 concurrent edits.
+  A 4 KiB ring holds the waveform points. No audio stream is buffered.
+
+  The offline FL callback host exercised 128 instances at 300 BPM and
+  960 PPQ. The native run took 12.29 microseconds per batch, or 22.22
+  with Repeat and full smoothing and jitter in a separate mixed-wave run.
+  Reconstructing 128 simultaneous distant seeks took 2.56 milliseconds
+  in that run. These are computation times excluding the DAW and drawing.
+  They cannot be used to infer audio latency or a safe instance limit.
+
+  Legacy output parity passed for 1048576 recorded controller ticks.
+  Existing projects may still resolve the old name before loading state.
+  Upgrade-Project.py writes a copy. Tests cover version 4 through 7 state,
+  truncation, unrelated metadata and existing outputs. A round trip on a
+  test project saved by FL Studio restored all 46634 bytes after simulating
+  the old name. Verify migrated projects before retiring any original.
+
+  AppKit tests exercise both themes, seven zoom levels, direct and fine
+  drags, double-click reset, Seed entry, waveform selection, preset saving,
+  directory selection, file drops, old controller links and panel teardown.
+
+Zoom and Seed entry
+
+  The seven Zoom options are 100, 125, 150, 175, 200, 250 and 300 percent.
+  At 150 percent the content area is 396 by 288 logical points. The AppKit
+  tests invoke each menu item twice. The editor and host agree on the size,
+  and a changed selection sends exactly one resize request. Reselecting
+  the same amount sends none. Closing and reopening a panel in the same
+  instance preserves the size. A Zoom change leaves the project clean.
+
+  At the former handle, 1024 drag events generated zero resize requests,
+  changed no parameter and left the next Depth edit responsive. Tests
+  also cover 1x and 2x backing pixels, Seed text during selection and
+  typing, both palettes, and direct knob edits at each zoom.
+
+  A separate AppKit test used the same sources with a timer inside
+  drawRect. The visible scope ran Stray at 1 Hz on a 2x display. For
+  each zoom, a 2.5 s observation after settling gave 150 or 151 draws,
+  no full repaints, and a median draw interval of 16.64 to 16.69 ms.
+  Median drawing time was 0.026 to 0.031 ms. Hidden panels had zero
+  draws. These figures exclude FL Studio, the display compositor and
+  interactive knob changes. The timing code is absent from the release.
+  Comparing the eleven panel examples and the FL browser preview with
+  1.8.0 showed changes only in the former 19 by 19 pixel grip area.
+
+Host timing and measurement method
+
+  RE RAND Tool uses the native NoProcess flag. It buffers no audio,
+  requests zero samples of audio latency and publishes controller changes
+  on FL's mixing clock. The scope timer is independent of this clock.
+
+  A temporary FL project split a pulse source to two mixer tracks. Both
+  tracks had a native effect linked to one internal controller output.
+  Each target applied changes without smoothing and encoded the actual
+  control level beside the marker on a separate channel. A master probe
+  recorded each channel before muting its output. One path contained a
+  known sample delay. The test recorded timing both at the first sample
+  processed with a new value and at the master. No screen refresh, MIDI
+  input, sound card round trip or third-party parameter ramp was timed.
+
+  Native callback simulations also passed 81 combinations of 44.1, 48
+  and 96 kHz, 96, 384 and 960 PPQ, 120, 137.5 and 140 BPM, and 1/4,
+  1/16 and 1/64 divisions. Measurements in FL below used 44.1 kHz.
+
+Startup of a saved Sync controller
+
+  In the original batch test a linked effect sometimes received a
+  stopped preview value during the first bar after a direct project
+  launch. The affected branch had 2048 or 4096 samples of reported
+  upstream delay. A second, independent test controller reproduced it
+  when it sent a distinctive value before play, and avoided it when
+  that send was disabled.
+
+  On project load, if FL reports output latency and a running Sync
+  controller is restored with playback stopped, 1.8.1 suppresses the
+  initial preview writes for 100 ms of mixer time, rounded up to a
+  tick. It never queues them for later. Motion and drawing continue.
+  Playback, manual Run and direct panel edits cancel the guard. The
+  first playing tick publishes the current value, including under Hold.
+  Ordinary transport stops do not restart the guard. No time offset is
+  added during playback. The host timing can differ in other projects.
+
+  test/Sync.hpp compares direct and delayed outputs over all nine
+  waveforms with Repeat and Hold on and off. The AppKit tests also
+  check that manual Run and a dial change resume output immediately.
+
+Offline FL Studio results
+
+  40 one-bar renders included a no-controller baseline, Random with and
+  without Repeat, sine, square, triplets, phase offsets, 120 to 141 BPM,
+  PPQ from 96 to 960, different track and slot orders, and test delays
+  of 128 to 8192 samples. We checked 967 interior transition pairs
+  against the recorded master. For the 27 cases with a reported delay,
+  both branches also received the entire same value sequence including
+  the start. No startup preview was sent before these exports.
+
+  Count the full measure in each target's own time window. For example,
+  at 141 BPM with an 8192-sample delay, the undelayed bar was 75064
+  samples long. The final sixteenth arrived at the delayed target at
+  sample 78485. Truncating this trace to the undelayed bar would omit it.
+  Pulse comparisons exclude markers the source emitted before playback.
+
+  With no upstream delay, 120 BPM, Sync, default phase, no Jitter and
+  no Smooth, quarter-note changes hit the intended sample. Sixteenth
+  notes had up to half a sample of rounding error (0.01134 ms). With
+  17 percent phase on a quarter note at 96 PPQ, changes were 73.5
+  samples late (1.667 ms). A tick lasts 60000 / (BPM x PPQ) ms. It
+  defines the available control grid, not a fixed delay on each change.
+
+  Selected Random sixteenth-note tests at 120 BPM, delay before target.
+  Positive audio error means the delayed branch arrived later at master.
+  Negative control error means the target changed ahead of its audio.
+  Units are samples at 44100 Hz.
+
+  Actual delay    Reported    PPQ    Audio error    Control error
+           997           0     96           +997             -997
+           997         997     96              0       -79 to -78
+           997         997    384              0       -21 to -20
+           997         997    960              0        -10 to -9
+          2048        2048     96              0     -211 to -210
+          2048        2048    384              0       -39 to -38
+          2048        2048    960              0         -4 to -3
+
+  With the same delay after the controlled effect, both the control
+  trace and the audio markers aligned at the master. A fixed offset
+  added at the source would move every target, including direct links.
+
+Real-time FL Studio results
+
+  The previous 1.8.1 binary ran in FL Studio on the same Mac at 44.1 kHz,
+  120 BPM, Sync 1/16, Random, Phase 0, Jitter 0, Smooth 0. Each run
+  captured the first 512 transitions after the first playing tick,
+  64 seconds of continuous playback. Both targets received identical
+  values before host compensation. The direct target was within half a
+  sample at every sixteenth and exactly on all 128 quarter boundaries.
+  The other branch reported an upstream delay of 2048 samples (46.44 ms).
+
+  Audio error is the left minus right pulse position at the master.
+  Control error is the matched transition on the delayed branch minus
+  that on the reference branch after audio alignment. The reference
+  includes the same sample rounding. All three control statistics are
+  absolute errors in milliseconds. P95 is the nearest-rank percentile.
+
+  PPQ   Matched pulses    Audio error     Median       P95     Maximum
+   96              690      0 samples       4.762     4.785      10.000
+  384              690      0 samples       0.862     0.884       2.177
+  960              690      0 samples       0.091     0.091       0.612
+
+  At 96 PPQ the signed error ranged from 441 samples early to 20 late.
+  These results describe one routing and one reported delay. Other
+  upstream latencies, target-side smoothing, host settings and buffer
+  sizes can change them. FL may use more CPU at higher PPQ.
+
+  FL Studio manual
+  https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/mixer_mixermenu.htm
+  https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/songsettings_settings.htm
+
+  Local release check
+  Both slices of the packaged effect passed the controller, view, stress
+  and parity tests. Under explicit settings all 3538944 controller records
+  matched the previous Mac version and the compact Windows build.
+  This validation did not modify the installed FL Studio application.
+  SHA-256 of RE RAND Tool_x64.dylib
+  5868f16bc9a6e6edeece4445504b39d482941a1b2de701e3770aa4d9f27e9516

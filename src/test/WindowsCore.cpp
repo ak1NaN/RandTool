@@ -2,6 +2,7 @@
 // Windows build of the shared engine. With an explicit path it tests a port.
 #include "ControllerCases.hpp"
 #include "StressCases.hpp"
+#include "engine/ScopeChecks.hpp"
 
 namespace {
 // First bar in the portable example, including an out-of-order replay.
@@ -38,7 +39,7 @@ fl::Effect* createCore(fl::Host* host,fl::Word tag){
 
 int wmain(int argc,wchar_t** argv){
     if(argc>2){
-        std::fputs("Usage: WindowsCore.exe [path to your compiled 1.7.0 DLL]\n",stderr);
+        std::fputs("Usage: WindowsCore.exe [path to your compiled 1.8.1 DLL]\n",stderr);
         return 2;
     }
     HRESULT initialized=CoInitializeEx(nullptr,COINIT_APARTMENTTHREADED);
@@ -61,11 +62,11 @@ int wmain(int argc,wchar_t** argv){
         std::memcpy(&factory,&entry,sizeof(factory));
         std::puts("Checking the supplied native DLL in a test host.");
     }else{
-        std::puts("Checking the 1.7.0 shared engine only. No DLL or FL Studio is loaded.");
+        std::puts("Checking the 1.8.1 shared engine only. No DLL or FL Studio is loaded.");
     }
     verifyControllers(factory);firstBar(factory);
     if(library){
-        history();many(factory);manyRepeat(factory);competing(factory);
+        history();fixedWindowChecks();slowdownHistory();changingHistory();many(factory);manyRepeat(factory);competing(factory);
         assert(FreeLibrary(library));
     }
     CoUninitialize();

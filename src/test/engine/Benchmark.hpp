@@ -12,6 +12,7 @@ void bench(Factory make){
     {
         Handle a(make(&h,32));
         auto* f=a.get();
+        set(f,sml::Waveform,0);
         auto state=read(f);
         state.run=1;state.values[1]=65536;state.values[2]=0;
         f->Dispatcher(fl::SetSampleRate,0,44100);

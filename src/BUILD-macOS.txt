@@ -1,0 +1,49 @@
+RE RAND Tool 1.8.1 for macOS
+ak1NaN
+
+Build from the src directory with the Apple Command Line Tools and an
+SDK for macOS 11 or later. The effect is an FL Studio native internal
+controller, compiled as one universal library for arm64 and x86_64.
+
+    bash Build-Mac.sh build
+    bash Build-Mac.sh test
+    bash Package-Mac.sh /path/to/a/new/folder
+
+The first command writes build-mac/RE RAND Tool_x64.dylib. Both slices
+export CreatePlugInstance. The binary uses a local ad hoc signature.
+The test command builds the same effect and exercises it through the
+native plug-in ABI, including its AppKit view. Run in a graphical macOS
+login session. A second architecture is executed only if supported.
+Testing does not need FL Studio, Live, MIDI ports or external libraries.
+The test hosts use temporary files and isolated pasteboards.
+
+Packaging runs the tests first, then creates a copy-only release. The
+destination must not exist. Without a path, the default is
+dist-mac/RE-RAND-Tool-1.8.1-macOS. No command replaces a user's installed
+plug-ins, project files or plugin database. The minimal browser entry
+in assets is included. Run python3 Preset.py to regenerate it if needed.
+
+Sources
+  Engine.hpp, FL.hpp, SyncClock.hpp   Host interface and project state
+  core/                             Portable LFO, presets and history
+  macOS/                            AppKit, Core Text and file handling
+  fonts/                            Inter subsets and SIL OFL 1.1
+  skins/                            Optional built-in theme selectors
+  core/tests/ and test/              Regression cases and numeric fixtures
+
+The historical parameter slots 0 through 17 are unchanged. Shape and
+Steps use 18 and 19. The internal version 8 project state retains v1-v7
+decoding. The standalone .rertpreset file format is separate from the
+FL project stream. A plug-in name in an FL project is resolved by the
+host before the library can read the state.
+
+Optional migration of a native 1.7 project or a native .fst entry
+    python3 Upgrade-Project.py "/path/to/My Set.flp"
+    python3 test/Upgrade.py
+
+Use Python 3 on a local, uncompressed file. The tool writes a sibling
+named "My Set - RE RAND Tool.flp". It never overwrites the input or an
+existing destination. Keep the original and check the copy in FL Studio.
+This utility is independent of the controller and is not needed at runtime.
+
+See RE-UI.txt and TESTS-macOS.txt for the panel design and test results.

@@ -10,8 +10,50 @@ inline double uniform(int64_t tick,uint32_t seed)noexcept{
     auto index=uint64_t(tick);
     return mixBits(uint32_t(index)+uint32_t(index>>32)*0xc2b2ae35u+(seed+1)*0x9e3779b9u)/4294967295.;
 }
-// Normalized versions of the original SineMap curves. The draw counter
-// keeps evolving on FL loops, while periodic shapes follow transport phase.
+// Measured with the output mapped to an otherwise idle parameter. These
+// shapes operate on our original addressable seed sequence. No recording,
+// external device or shared random state is needed at playback time.
+namespace curves {
+// The first half of Glider is even in x, the second is its reflection.
+// Constrain the midpoint to 1/2. Fit one coefficient across independent
+// frozen phase sweeps, excluding 100% where the source starts its next draw.
+constexpr double p=.223215, a=2.*(1.+p),b=8.*p;
+inline double first(double x)noexcept{const double t=x*x;return t*(a-b*t);}
+inline double glide(double x)noexcept{return x<=.5?first(x):1.-first(1.-x);}
+inline double inverse(double v)noexcept{
+    const double y=std::clamp(std::min(v,1.-v),0.,.5);
+    const double t=std::sqrt(2.*y/(a+std::sqrt(a*a-4.*b*y)));
+    return v>.5?1.-t:t;
+}
+// Stray returns to the midpoint twice per cycle. Two adjacent random
+// slopes control each half-cycle. The fitted basis vanishes at both ends
+// and has zero slope at the far end, so segments meet without a kink.
+struct Stray {
+    double left,right;
+    static constexpr double amplitude=.99;
+    static double gradient(int64_t n,uint32_t seed)noexcept{
+        return amplitude*(2.*uniform(n,seed)-1.);
+    }
+    static Stray segment(int64_t n,uint32_t seed)noexcept{
+        return {gradient(n,seed),gradient(n+1,seed)};
+    }
+    static constexpr double polynomial(double u)noexcept{
+        return 2.+u*(-.62142669+u*(-.91605426+u*(.68618578+u*(.37060550+
+                           u*(-.17038332+u*(-.07887259+u*(.01643921+u*.00623409)))))));
+    }
+    static constexpr double basis(double x)noexcept{
+        const double r=1.-x;
+        return x*r*r*polynomial(2.*x-1.);
+    }
+    static double level(double z)noexcept{
+        return .5+std::copysign(.5-first(std::max(0.,.5-std::abs(z))),z);
+    }
+    double index(double x)const noexcept{return left*basis(x)-right*basis(1.-x);}
+    double value(double x)const noexcept{return level(index(x));}
+};
+}
+// The free draw counter keeps evolving on FL loops, while the synchronized
+// periodic curves follow transport phase.
 inline double point(Wave wave,int64_t n,uint32_t seed)noexcept{
     const double x=uniform(n,seed);
     if(wave==Wave::Bin)return x>=.5?1.:0.;
@@ -20,29 +62,62 @@ inline double point(Wave wave,int64_t n,uint32_t seed)noexcept{
                .15*uniform(n-3,seed)+.10*uniform(n-4,seed);
     return x;
 }
-inline double waveformValue(const Config& c,int64_t n,double x)noexcept{
+inline double quantize(double y,int steps)noexcept{
+    return steps>0?std::round(std::clamp(y,0.,1.)*steps)/steps:y;
+}
+// Phase warp inferred independently from positive and negative control
+// curves. Old projects retain the 1.7 Sine and Square phase convention.
+inline double warp(const Config& c,double x)noexcept{
+    if(c.bend==0.)return x;
+    return c.bend>0.?std::pow(x,c.exponent):1.-std::pow(1.-x,c.exponent);
+}
+inline double oscillator(const Config& c,int64_t n,double x)noexcept{
     switch(c.wave){
-        case Wave::Sine:return .5+.5*std::sin(2.*pi*x);
+        case Wave::Sine:
+            if(c.legacyOrigin){
+                if(c.bend==0.)return .5+.5*std::sin(2.*pi*x);
+                x=x<.25?x+.75:x-.25;
+            }
+            return .5+.5*std::cos(2.*pi*warp(c,x));
         case Wave::Triangle:{
+            x=warp(c,x);
             const double mid=.5+.46*c.skew;
             return x<mid?x/mid:(1.-x)/(1.-mid);
         }
-        case Wave::Square:return x<c.pulse?1.:0.;
+        case Wave::Square:
+            if(c.legacyOrigin)return c.bend==0.?(x<c.pulse?1.:0.):(1.-warp(c,1.-x)<c.pulse?1.:0.);
+            return warp(c,x)>1.-c.pulse?1.:0.;
         case Wave::Up:case Wave::Down:{
+            x=warp(c,x);
             double v=x;
             if(c.skew<0.)v=1.-std::pow(1.-x,1.-4.*c.skew);
             else if(c.skew>0.)v=std::pow(x,1.+4.*c.skew);
             return c.wave==Wave::Up?v:1.-v;
         }
+        case Wave::Stray:{
+            if(c.legacyOrigin)return point(c.wave,n,c.seed);
+            const int half=x>=.5?1:0;
+            return curves::Stray::segment(2*n+half,c.seed).value(2.*x-half);
+        }
         case Wave::Glider:{
             const double a=uniform(n,c.seed),b=uniform(n+1,c.seed);
+            if(!c.legacyOrigin)return a+(b-a)*curves::glide(x);
             return a+(b-a)*x*x*(3.-2.*x);
         }
         default:return point(c.wave,n,c.seed);
     }
 }
+inline double waveformValue(const Config& c,int64_t n,double x)noexcept{
+    const double raw=oscillator(c,n,x);
+    // Measured odd-count ties on the two zero crossings land on the
+    // outgoing step. Relying on the last bit of cos(pi/2) reverses them.
+    if((c.steps&1)&&c.wave==Wave::Sine&&std::abs(raw-.5)<1.e-14){
+        if(c.legacyOrigin)x=x<.25?x+.75:x-.25;
+        return (c.steps/2+(warp(c,x)>.5?1:0))/double(c.steps);
+    }
+    return quantize(raw,c.steps);
+}
 // One linear segment of the continuously interpolated jitter signal.
-// The endpoints also drive the MIDI worker's next-level prediction.
 struct Ramp {
     double first=0,second=0,fraction=0;
     Ramp(const Config& c,double index)noexcept{
@@ -73,17 +148,6 @@ inline double scale(const Config& c,double held)noexcept{
     double v=std::clamp(.5+.5*c.offset+(held-.5)*c.depth,0.,1.);
     return std::clamp(c.lo+(c.hi-c.lo)*v,0.,1.);
 }
-inline int midiValue(double x)noexcept{return std::clamp(int(std::lround(127.*x)),0,127);}
-inline uint32_t messageWord(int v,int lane=0)noexcept{
-    static_assert(channel==16&&ccNumber==119);
-    if(!validRoute(lane))return 0;
-    return (2u<<28)|((0xb0u+channel-1u)<<16)|(unsigned(ccFor(lane))<<8)|unsigned(std::clamp(v,0,127));
-}
-struct Transport {
-    bool valid=false,playing=false,hasBeat=false,hasTempo=false;
-    double beat=0,bpm=120,bar=4;int64_t sample=0;
-    double loopBeats=0,loopEnd=0;
-};
 struct Filter {
     bool primed=false;double y=.5;
     double feed(double v,double tau,double dt)noexcept{
@@ -91,8 +155,7 @@ struct Filter {
         else y+=(v-y)*(-std::expm1(-std::max(0.,dt)/tau));
         return y;
     }
-    // Integrate a straight ramp analytically, even if the worker slept
-    // through several milliseconds with no change to the rounded CC.
+    // Integrate a straight ramp analytically between controller ticks.
     void line(double start,double slope,double dt,double tau)noexcept{
         if(dt<=0.)return;
         const double move=-std::expm1(-dt/tau);
@@ -105,6 +168,7 @@ struct Motion {
     uint32_t seen=0;
     bool ready=false,wasLocked=false,wasHolding=false;
     uint32_t oldSeed=0;
+    int priorSteps=0;
     Wave oldWave=Wave::Random;
     int64_t serial=0;
     double level=.5,held=.5,jitterPosition=0,priorPhase=0,priorPeriod=0,priorBeat=0;
@@ -169,8 +233,8 @@ struct Motion {
             if(serial>1000000000000000LL)serial=0;
             serial+=draws;
         }
-        const bool discrete=stepped(c.wave);
-        const double next=discrete?(draws||!filter.primed?point(c.wave,serial,c.seed):level):
+        const bool discrete=stepped(c.wave,c.legacyOrigin);
+        const double next=discrete?(draws||!filter.primed||c.steps!=priorSteps?waveformValue(c,serial,x-bin):level):
                                   waveformValue(c,serial,x-bin);
         if(!discrete||!filter.primed||c.smooth<=0.||dt>.04){
             jitterPosition+=dt*c.jitterHz();
@@ -201,13 +265,13 @@ struct Motion {
             integrate(c,level,dt-elapsed);
             for(int64_t n=history;n>0;n--){
                 const double newer=age(n-1);
-                if(elapsed>newer)integrate(c,point(c.wave,serial-n,c.seed),elapsed-newer);
+                if(elapsed>newer)integrate(c,quantize(point(c.wave,serial-n,c.seed),c.steps),elapsed-newer);
                 elapsed=newer;
             }
             integrate(c,next,elapsed);
         }
         if(!c.hold||!ready)held=filter.y;
-        level=next;ready=true;wasLocked=locked;seen=trigger;oldSeed=c.seed;oldWave=c.wave;
+        level=next;priorSteps=c.steps;ready=true;wasLocked=locked;seen=trigger;oldSeed=c.seed;oldWave=c.wave;
         priorBeat=beat;priorPeriod=period;priorPhase=c.phase;
         return output=scale(c,held);
     }

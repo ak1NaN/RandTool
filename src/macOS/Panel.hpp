@@ -4,34 +4,29 @@
 #include "../core/Display.hpp"
 #include <chrono>
 
-// Logical coordinates, gesture semantics and hints follow 1.5.1 on Windows.
+// All input is measured on the same 528 x 384 canvas as the renderer.
 namespace sml::mac {
 using Runtime=run::Processor;
 using RunState=run::RunState;
 using display::Box;
 enum Button:int {MapButton,RunButton,HzButton,SyncButton,FastButton,HoldButton,Retrigger,Reseed,PowerButton,buttonCount};
-enum class Menu {None,Waveform,Alignment,SeedInput};
-constexpr Box modeBox{16,186,120,52};
-constexpr Box seedTitle{16,186,53,24},seedEntry{16,210,68,28},seedArrow{84,210,36,28};
-constexpr Box repeatBox{69,189,62,20};
+enum class Menu {None,Waveform,SeedInput};
+constexpr Box modeBox{290,50,220,34};
+constexpr Box seedTitle{290,51,47,32},seedEntry{337,53,65,28},seedArrow{402,51,28,32};
+constexpr Box repeatBox{433,54,76,26};
 constexpr int manualSeed=buttonCount,repeatButton=buttonCount+1;
-constexpr const char* phases[]={"Rise","Peak","Fall","Trough"};
-inline int phaseChoice(double phase)noexcept{
-    int i=int(std::lround(phase*4));
-    return std::abs(phase*4-i)<1.e-6?(i&3):-1;
-}
-constexpr Box buttons[buttonCount]={{16,45,102,26},{126,45,59,26},{115,253,46,24},{115,281,46,24},
-    {114,311,52,23},{370,309,58,25},{436,309,25,25},{19,210,108,25},display::power};
+constexpr Box buttons[buttonCount]={{16,208,117,56},{20,54,57,26},{129,282,38,26},{129,314,38,26},
+    {126,346,68,26},{409,336,54,26},{469,336,26,26},modeBox,display::power};
 template<size_t N>int hit(const Box (&boxes)[N],int x,int y)noexcept{
     for(size_t j=0;j<N;++j)if(boxes[j].contains(x,y))return int(j);
     return -1;
 }
-constexpr int paintInterval(bool moving,bool visible,int pixels)noexcept{
-    return !visible?120:!moving?60:pixels>960?30:15;
+constexpr int paintInterval(bool moving,bool visible)noexcept{
+    return !visible?120:moving?16:60;
 }
 inline bool tracing(const Runtime& r)noexcept{
     auto state=r.status.load();
-    return r.knobs.get(Bypass)<.5&&r.armed.load()&&r.displayedWave.load()==r.knobs.active()&&r.displayValue.load()>=0&&
+    return r.knobs.get(Bypass)<.5&&r.armed.load()&&
            (state==RunState::Running||state==RunState::Coast);
 }
 struct Panel {
@@ -39,7 +34,8 @@ struct Panel {
     Wave downWave=Wave::Random;
     bool pendingClear=false,rightHeld=false;
     unsigned clearRevision=0,downRevision=0,seenRevision=0;
-    int drag=-1,button=-1,originY=0;
+    int drag=-1,button=-1,focus=-1;
+    double originY=0;
     Id editing=Rate;
     double originValue=0;
     void bind(Runtime* r)noexcept{
@@ -53,17 +49,18 @@ struct Panel {
         cancel();return true;
     }
     void endGesture()noexcept{drag=button=-1;rightHeld=false;}
-    void cancel()noexcept{pendingClear=false;endGesture();}
+    void cancel()noexcept{focus=-1;pendingClear=false;endGesture();}
     void report(const char* message){
         if(runtime)runtime->host->OnHint(runtime->tag,message);
     }
     int target(int x,int y)const noexcept{
         if(!modeBox.contains(x,y))return hit(buttons,x,y);
-        if(!hasSeed(downWave))return Reseed;
+        if(!hasSeed(downWave))return downWave==Wave::Sine?-1:Reseed;
         if(repeatBox.contains(x,y))return repeatButton;
         if(seedTitle.contains(x,y)||seedEntry.contains(x,y))return manualSeed;
         return seedArrow.contains(x,y)?Reseed:-1;
     }
+    int pressed()const noexcept{return rightHeld?-1:button;}
     void clicked(int key,bool right){
         if(!runtime)return;
         Runtime& r=*runtime;
@@ -114,33 +111,37 @@ struct Panel {
             default:break;
         }
     }
-    // True requests the Hz / musical rate menu from AppKit.
-    bool down(int x,int y,bool twice,bool right){
-        if(!runtime)return false;
-        checkRevision();endGesture();
+    void down(int x,int y,bool twice,bool right,double windowY){
+        if(!runtime)return;
+        checkRevision();endGesture();focus=-1;
         downWave=runtime->knobs.active();
         const int key=target(x,y);
         if(key!=MapButton)pendingClear=false;
-        if(right&&key!=MapButton)return display::dials[0].contains(x,y);
+        if(right&&key!=MapButton)return;
         // The first click of a double-click must never advance the generator.
         if(key==manualSeed&&!twice){
             report("Double-click Seed to type 0-65535. Click the arrow to randomize.");
-            return false;
+            return;
         }
         if(key==Reseed&&(hasSkew(downWave)||downWave==Wave::Square)){
             editing=downWave==Wave::Square?PulseWidth:Skew;
-            if(twice){runtime->edit(editing,specs[editing].start);return false;}
-            drag=display::dialCount;originY=y;originValue=runtime->knobs.get(editing);return false;
+            if(twice){runtime->edit(editing,specs[editing].start);return;}
+            drag=display::dialCount;originY=windowY;originValue=runtime->knobs.get(editing);return;
         }
         if(key>=0){
-            downRevision=runtime->revision.load();button=key;rightHeld=right;return false;
+            if(key==FastButton&&runtime->knobs.get(Sync)>.5)return;
+            if(key==Retrigger&&(runtime->knobs.get(Bypass)>.5||
+                (runtime->knobs.get(Sync)>.5&&runtime->evolving.load())||
+                (hasSeed(downWave)&&runtime->knobs.get(Repeat)>.5&&runtime->playing.load())))return;
+            downRevision=runtime->revision.load();button=key;rightHeld=right;return;
         }
-        int i=hit(display::dials,x,y);if(i<0)return false;
-        if(i==0&&(y<270||y>318))return true;
+        int i=hit(display::dials,x,y);if(i<0)return;
         editing=display::control(i,Config(runtime->knobs.snapshot()));
-        if(twice){runtime->edit(editing,specs[editing].start);return false;}
-        drag=i;originY=y;originValue=runtime->knobs.get(editing);
-        return false;
+        if(!display::editable(editing,downWave))return;
+        focus=i;
+        if(twice){runtime->edit(editing,specs[editing].start);return;}
+        drag=i;originY=windowY;originValue=runtime->knobs.get(editing);
+        return;
     }
     Menu up(int x,int y,bool right){
         if(!runtime||checkRevision())return Menu::None;
@@ -151,16 +152,17 @@ struct Panel {
         if(match&&!right){
             if(key==MapButton&&!pendingClear)return Menu::Waveform;
             if(key==manualSeed)return Menu::SeedInput;
-            if(key==Reseed&&downWave==Wave::Sine)return Menu::Alignment;
         }
         if(match)clicked(key,right);
         else if(key==MapButton)pendingClear=false;
         return Menu::None;
     }
-    void move(int y,bool shift){
+    void move(double y,bool shift){
         if(!runtime||checkRevision()||drag<0)return;
         if(downWave!=runtime->knobs.active()){cancel();return;}
-        originValue=std::clamp(originValue+(originY-y)/(shift?1300.:130.),0.,1.);originY=y;
+        // Window coordinates are logical points, independent of canvas zoom
+        // and backing scale. Positive y is up in an AppKit window.
+        originValue=std::clamp(originValue+(y-originY)/(shift?1270.:127.),0.,1.);originY=y;
         if(norm(editing,originValue)!=runtime->knobs.get(editing))runtime->edit(editing,originValue);
     }
     void wheel(int x,int y,double deltaY,bool shift){
@@ -172,6 +174,7 @@ struct Panel {
         if(modeBox.contains(x,y)&&(hasSkew(w)||w==Wave::Square))p=w==Wave::Square?PulseWidth:Skew;
         else if(i>=0)p=display::control(i,Config(runtime->knobs.snapshot()));
         else return;
+        if(!display::editable(p,w))return;
         int count=specs[p].n;double delta=count?1./count:(shift?.001:.01);
         runtime->edit(p,runtime->knobs.get(p)+std::copysign(delta,deltaY));
     }

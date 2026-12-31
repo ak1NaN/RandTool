@@ -11,16 +11,16 @@ mode=${1:-test}
 case "$mode" in build|test) ;; *) echo "Usage: ./Build-Mac.sh [build|test]" >&2; exit 2 ;; esac
 out="$PWD/build-mac"
 mkdir -p "$out"
-plugin="$out/RAND Tool_x64.dylib"
+plugin="$out/RE RAND Tool_x64.dylib"
 cxx=(xcrun clang++ -std=c++17 -O2 -ffp-contract=off -Wall -Wextra -Werror
      -mmacosx-version-min=11.0 -arch arm64 -arch x86_64)
 "${cxx[@]}" -fvisibility=hidden -fvisibility-inlines-hidden -DNDEBUG -fobjc-arc \
     -dynamiclib -Wl,-dead_strip -Wl,-exported_symbol,_CreatePlugInstance \
-    -Wl,-install_name,"@rpath/RAND Tool_x64.dylib" \
-    -Wl,-current_version,1.7.0 -Wl,-compatibility_version,1.0 \
-    -framework AppKit -framework QuartzCore -framework CoreFoundation \
-    macOS/Editor.mm -o "$plugin"
-codesign --force --sign - --timestamp=none --identifier com.ak1nan.randtool.flnative "$plugin"
+    -Wl,-install_name,"@rpath/RE RAND Tool_x64.dylib" \
+    -Wl,-current_version,1.8.1 -Wl,-compatibility_version,1.0 \
+    -framework AppKit -framework QuartzCore -framework UniformTypeIdentifiers -framework CoreText -framework CoreFoundation \
+    macOS/Editor.mm macOS/Fonts.S -o "$plugin"
+codesign --force --sign - --timestamp=none --identifier com.ak1nan.rerandtool.flnative "$plugin"
 codesign --verify --strict --all-architectures "$plugin"
 xcrun lipo "$plugin" -verify_arch arm64 x86_64
 for cpu in arm64 x86_64; do
@@ -57,4 +57,4 @@ for cpu in "$native" "$other"; do
         if [[ "$cpu" != "$native" ]]; then cmp "$out/$native/parity.bin" parity.bin; fi
     )
 done
-echo "RAND Tool 1.7.0 tests completed."
+echo "RE RAND Tool 1.8.1 tests completed."

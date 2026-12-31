@@ -1,0 +1,42 @@
+RE desktop panel conventions
+Version 1
+
+Identity
+Use the RE prefix, a space, and the product name. RE RAND Tool is the
+host, panel and folder name. The author is ak1NaN. Use a unique class
+name for a native editor so that two versions can be loaded together.
+
+Layout
+The panel's 384-unit artwork is 192 logical points high at 100% and
+288 points at the 150% default. The enclosing host frame is extra.
+Width follows the device. RE RAND Tool uses a 528 x 384 canvas and
+opens at 396 x 288 points. Map all hit targets through the same transform
+as the drawing. Use the Zoom submenu in the ellipsis menu to select a
+size. Select 150% to restore the default. A size change affects only
+the current instance. Menu zoom values and palettes live in core/REStyle.hpp.
+
+Use the embedded Inter fonts in fonts/ for regular text and the title.
+Use 19 canvas units for labels and 20 for the bold title.
+Use a neutral title bar with a yellow/gray
+enable button, a static ID, preset browser, disk and settings controls.
+Keep moving levels inside the waveform display. Provide immediate local
+feedback for active controls. Never color the entire title on selection.
+
+Scale the drawing and hit regions together. Use screen points for drag
+distances, with 127 points for a full normal parameter sweep at any zoom.
+Use the paired arrows to recall presets, the disk to save and the
+ellipsis for file operations, the light theme and zoom. Keep a fixed
+three-second horizontal axis in the running scope.
+
+Files
+A .rertskin is a UTF-8 JSON object with format "RE RAND Tool Skin 1"
+and a theme of "dark" or "light". The selectors do not load images,
+scripts, fonts, external resources or custom colors. Both palettes
+are built in. The choice is shared by this product's panels in the current user account.
+
+A .rertpreset stores the device parameters and the per-wave Jitter and
+Smooth banks. Host routing, instance ID, Run, window size, theme and
+preset directory stay with the current instance or machine. See
+core/Preset.hpp for the exact versioned, little-endian 300-byte layout.
+Select one local directory at a time. Do not move a user's existing
+presets when this preference is changed.

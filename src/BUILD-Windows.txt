@@ -1,0 +1,113 @@
+RE RAND Tool 1.8.1 for Windows x64
+
+This source builds one native FL Studio effect. It uses the Fruity effect
+interface and exposes one internal controller by default. There is no VST
+wrapper, virtual MIDI port, script dependency or standalone application.
+
+The Windows version number is 1.8.1. Engine.hpp, FL.hpp, SyncClock.hpp and
+the files under core/ match the macOS 1.8.1 release. The window layer uses
+Win32. The only required FL declarations are in FL.hpp. No separate SDK
+download is needed.
+
+Windows build
+
+Open an x64 Native Tools Command Prompt with Visual Studio 2022 or later,
+the desktop C++ workload and a Windows 10 or 11 SDK. In this directory run
+
+  Build.cmd
+
+To include the test programs and execute the controller and UI suites run
+
+  Build.cmd test
+
+This is the alternate MSVC build path. The supplied DLL was built using
+LLVM-MinGW. The MSVC script was not executed on a Windows workstation.
+Build.cmd test uses PowerShell to check the two reference streams. The
+programs run inside the build directory and use a temporary registry key
+for UI preference checks. They never open FL Studio or personal projects.
+
+Reproducing the supplied build on macOS
+
+Use the UCRT macOS universal distribution of LLVM-MinGW 20261215.
+Put its bin directory on PATH. The release was built in C++17 mode with
+Clang 23.1.8, floating-point contraction off and a static C++ runtime.
+The checked-in font outlines and glyph masks are ready to build.
+The resource compiler embeds both the font for native text entry and
+the panel coverage masks. There are no external font files to ship.
+GlyphPack.hpp contains the decoder and the optional offline encoder.
+A normal Windows build only includes the decoder.
+
+  bash Build-Windows.sh
+  bash Build-Windows.sh test
+
+The test command also needs Python 3, shasum and a Wine runner with x64
+support. If it is named wine64, set WINE_RUNNER=wine64 before the test
+command. Use a separate temporary WINEPREFIX for testing. OUT can point
+to a separate build directory. CXX and WINDRES override compiler names.
+The source builds without FL Studio installed.
+
+Release folder
+
+Run the following in this directory after a tested build, with Python 3.10
+or later. Use python3 on macOS or py -3 on Windows.
+
+  python3 Package.py
+
+The input defaults to build/. The destination defaults to
+dist/RE-RAND-Tool-1.8.1-Windows-x64/. Use --build and --out to change
+these paths. Select a new destination. The packager never overwrites an
+existing folder. It verifies the PE architecture, DLL version, entry
+point, vendor, browser entry and each copy. It includes licenses for the
+fpsdk declarations, font subsets and Windows runtime.
+
+The only folder users need to copy into Plugins\Fruity\Effects is
+RE RAND Tool. The README and two optional skin selectors stay outside
+that folder. See README-Windows.txt for the installation steps.
+
+Optional maintenance tools
+
+  python3 Preset.py
+    Regenerate the minimal .fst browser entry and Plugin.nfo.
+
+  python3 Upgrade-Project.py "My Project.flp"
+    Convert recognized native 1.7 state entries to the new name in a
+    separate copy. The original input is never overwritten. Use a backup
+    and keep 1.7 installed until migrated projects have been checked.
+
+  python3 test/Upgrade.py
+    Test the copy-only converter on synthetic files.
+
+  python3 fonts/MakeGlyphs.py
+    Regenerate the C++ outline table if either Inter subset is changed.
+    Only this optional step requires fontTools. The release used 4.69.1.
+    See fonts/OFL.txt for font license terms.
+
+  /usr/bin/clang++ -std=c++17 -fobjc-arc -O2 -framework AppKit -framework CoreText fonts/MakeMasks.mm -o /tmp/MakeRERTMasks
+  /tmp/MakeRERTMasks
+    Optionally regenerate fonts/InterMasks.bin on macOS from the
+    supplied Inter subsets. Run both commands with src as the current
+    directory. This is only needed for font or panel size changes.
+    Rendering can vary between OS versions. Normal builds on either
+    platform should keep the included resource for reproducible results.
+    The generator decodes and verifies every glyph before writing the file.
+
+Test programs
+
+WindowsCore.exe exercises the engine alone or the supplied DLL path.
+WindowsUI.exe takes the DLL path. Run it from the build directory with
+the two skin files present. It renders Windows previews and exercises
+the device in hidden test windows, followed by source-level menu, sizing,
+file and repaint tests. See TESTS-Windows.txt for coverage and limits.
+
+LegacyImport.exe takes two full DLL paths, a previous 1.7 or 1.8 build
+followed by the newly built 1.8.1 DLL.
+The older binary is intentionally not included. Use only binaries you
+trust. The test loads both files into the test process.
+
+To compare the two native releases, compile test/EngineMatch.cpp using
+-I with the corresponding platform's src directory. The macOS comparison
+uses the separate macOS 1.8.1 source tree and CoreFoundation. Each runner
+takes a library path followed by a new output filename. Compare the files
+byte for byte. Compile test/PresetExchange.cpp as Objective-C++ on the Mac
+with ARC, AppKit and the macOS source include path. Run write on one
+platform and read on the other, in the same scratch directory.

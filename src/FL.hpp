@@ -27,7 +27,7 @@ inline bool validCaption(const char* data,size_t n)noexcept{
 namespace fl {
 using Word = intptr_t;
 using Frame = float[2];
-enum : int { ShowEditor=0, SetSampleRate=4, SetEnabled=11, SetPlaying=12, Seek=13, SetTimeSig=14, SetSamplesPerTick=20, GetParamInfo=26, ProjectLoaded=27 };
+enum : int { ShowEditor=0, SetSampleRate=4, SetEnabled=11, SetPlaying=12, Seek=13, SetTimeSig=14, SetSamplesPerTick=20, GetParamInfo=26, ProjectLoaded=27, SetIOLatency=30 };
 enum : int { Resized=2, NamesChanged=3, KillIntCtrl=25, MixingTime=36, SetDirty=48 };
 // GT_LocalTime | GT_Beats / GT_AbsoluteMS. Both restart at the song origin.
 inline constexpr Word SongBeats=0x80000000u,SongMilliseconds=0x80000001u;

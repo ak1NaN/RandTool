@@ -6,13 +6,14 @@
 #include <cstddef>
 #include "SyncClock.hpp"
 #include "core/Scope.hpp"
+#include "core/Preset.hpp"
 #include "core/Repeat.hpp"
 #include <cstdio>
 #include <new>
 #include <mutex>
 namespace run {
 using fl::Word;
-inline constexpr fl::Info meta{1,"RAND Tool","RAND Tool",fl::NewVoice|fl::WantTick|fl::NoProcess|fl::NoSleep|fl::platformFlags,
+inline constexpr fl::Info meta{1,"RE RAND Tool","RE RAND Tool",fl::NewVoice|fl::WantTick|fl::NoProcess|fl::NoSleep|fl::platformFlags,
                      sml::exposedCount,0,1,0,{}};
 inline int parameterIndex(sml::Id p){
     for(int i=0;i<sml::exposedCount;i++)if(sml::listed[i]==p)return i;
@@ -65,6 +66,8 @@ static_assert(sizeof(Saved)+sizeof(V5Tail)==464);
 // Keep the old wire format whenever possible. Version 6 appends a fixed,
 // validated wave block, then the original 1.4 caption block when present.
 struct WaveState {
+    // States predating the wave bank have always meant Random. The new
+    // Sine factory setting must never change their interpretation.
     uint32_t form=0,skew=32768,pulse=32768,legacy=0;
     std::array<std::array<uint32_t,2>,sml::waveCount-1> texture{};
     bool valid(uint32_t outputs)const noexcept{
@@ -93,11 +96,23 @@ struct WaveState {
         p.set(Waveform,form/double(waveCount-1));
     }
 };
-static_assert(sizeof(WaveState)==80&&sml::exposedCount==18&&sml::listed[17]==sml::Repeat);
+static_assert(sizeof(WaveState)==80&&sml::exposedCount==20&&sml::listed[17]==sml::Repeat);
 // Version 7 adds an explicit Repeat switch to the v6 wave data. Off saves
 // in the exact prior format, including projects with the legacy output bank.
 struct RepeatState {uint32_t repeat=0;};
 static_assert(sizeof(RepeatState)==4);
+// Version 8 carries the new controls and the phase convention. The previous
+// 18 FL parameter slots and the v1-v7 byte layout never move.
+struct ShapeState {
+    uint32_t shape=32768,steps=0,legacyOrigin=0;
+    bool valid()const{return shape<=65536&&steps<=24&&legacyOrigin<=1;}
+    static bool oldConvention(unsigned form){
+        return form==unsigned(sml::Wave::Sine)||form==unsigned(sml::Wave::Square)||
+               form==unsigned(sml::Wave::Stray)||form==unsigned(sml::Wave::Glider);
+    }
+    bool needed(unsigned form)const{return shape!=32768||steps!=0||legacyOrigin!=oldConvention(form);}
+};
+static_assert(sizeof(ShapeState)==12&&sml::listed[18]==sml::WaveShape&&sml::listed[19]==sml::Steps);
 enum class RunState { Stopped, Running, Coast };
 struct Clock {
     std::atomic<double> seconds{0.};
@@ -108,10 +123,6 @@ struct Processor:fl::Effect {
     std::atomic<int> lane{Slots::acquire()};
     Clock clock;
     sml::Scope scope;
-    // The numeric readout and FL share the same high-resolution value.
-    // The original scope remains an integer drawing buffer.
-    std::atomic<int> displayValue{-1};
-    std::atomic<sml::Wave> displayedWave{sml::Wave::Random};
     std::atomic<RunState> status{RunState::Stopped};
     std::atomic<bool> armed{false},evolving{true};
     // FL owns the links. New instances expose one controller. Only an old
@@ -133,13 +144,17 @@ struct Processor:fl::Effect {
     std::atomic<double> lastBpm{120},ppq{96},lastBar{4},sampleRate{44100},samplesPerTick{0};
     std::atomic<bool> requested{false},enabled{true},playing{false},jump{false};
     std::atomic<bool> publish{false};
-    std::atomic<unsigned> retrigger{0},revision{0};
+    // The output latency comes from the mixer. This controller adds none.
+    std::atomic<bool> delayedOutput{false};
+    // A batch launch produced 35-47 ms of pre-play callbacks at 44.1 kHz.
+    // This only gates messages from a restored, stopped Sync preview.
+    static constexpr double previewGraceSeconds=0.100;
+    std::atomic<double> previewRemaining{0.};
+    std::atomic<unsigned> retrigger{0},revision{0},presetSequence{0};
     unsigned previousRevision=0;
     int previous=-1;
     explicit Processor(fl::Host* h,Word t):host(h){
         info=&descriptor;tag=t;
-        const int n=lane.load();
-        knobs.set(sml::Seed,sml::initialSeed(n>=0?n:int(uintptr_t(t)&0xffff))/65535.);
     }
     ~Processor()override{Slots::release(lane.load());}
     void renumber(int n)noexcept{
@@ -171,6 +186,7 @@ struct Processor:fl::Effect {
     }
     virtual void display(fl::Window){}
     void setRun(bool on){
+        previewRemaining=0.;
         requested=on;
         if(on)publish=true;else armed=false;
         notify(fl::SetDirty);
@@ -179,13 +195,51 @@ struct Processor:fl::Effect {
         if(!sml::exposed(p))return;
         int normalized=int(std::lround(sml::norm(p,n)*65536.));
         knobs.set(p,normalized/65536.);
+        previewRemaining=0.;
         host->OnParamChanged(tag,parameterIndex(p),normalized);
+    }
+    // UI only. Keep the host-owned routes, instance number and transport.
+    // A tick that overlaps this short batch can skip it without waiting.
+    bool applyPreset(const sml::Preset& preset){
+        if(!preset.valid())return false;
+        previewRemaining=0.;
+        const auto before=knobs.snapshot();
+        const auto current=sml::Preset::capture(knobs);
+        if(current.fields==preset.fields&&current.legacyOrigin==preset.legacyOrigin)return true;
+        presetSequence.fetch_add(1,std::memory_order_acq_rel);
+        preset.apply(knobs);
+        const auto after=knobs.snapshot();
+        const auto rev=++revision;
+        armed=false;publish=true;
+        presetSequence.fetch_add(1,std::memory_order_release);
+        // Notify the active wave first. A synchronous FL readback of
+        // Jitter and Smooth will then refer to the correct texture bank.
+        auto changed=[&](sml::Id id){
+            if(before[id]!=after[id]&&revision.load()==rev)
+                host->OnParamChanged(tag,parameterIndex(id),int(std::lround(after[id]*65536.)));
+        };
+        changed(sml::Waveform);
+        for(auto id:sml::listed)if(id!=sml::Waveform)changed(id);
+        if(revision.load()==rev)notify(fl::SetDirty);
+        return true;
     }
     Word Dispatcher(Word id,Word i,Word v) override{
         switch(id){
             case fl::ShowEditor: display(reinterpret_cast<fl::Window>(v));break;
             case fl::SetEnabled: enabled=(v!=0);break;
-            case fl::SetPlaying: playing=(v!=0);break;
+            case fl::SetPlaying:
+                playing=(v!=0);
+                if(v)previewRemaining=0.;
+                break;
+            case fl::SetIOLatency:delayedOutput=(v>0);break;
+            case fl::ProjectLoaded:
+                // FL can queue a stopped preview during project startup and
+                // replay it mid-render on a compensated link. Only defer the
+                // initial stopped preview. Play and manual Run cancel it.
+                previewRemaining=(delayedOutput&&requested&&enabled&&!playing&&
+                    knobs.get(sml::Sync)>.5&&knobs.get(sml::Bypass)<.5)
+                    ? previewGraceSeconds : 0.;
+                break;
             case fl::Seek: jump=true;break;
             case fl::SetSampleRate: if(v>=8000&&v<=768000)sampleRate=double(v);break;
             case fl::SetSamplesPerTick:{
@@ -200,15 +254,15 @@ struct Processor:fl::Effect {
             }break;
             case fl::GetParamInfo: if(i>=0&&i<sml::exposedCount){
                 auto p=sml::listed[i];
-                return (p==sml::Offset||p==sml::Skew)?4:
-                  ((sml::specs[p].n==1||p==sml::Division||p==sml::Seed||p==sml::Waveform)?1:0);
+                return (p==sml::Offset||p==sml::Skew||p==sml::WaveShape)?4:
+                  ((sml::specs[p].n==1||p==sml::Division||p==sml::Seed||p==sml::Waveform||p==sml::Steps)?1:0);
             }break;
         }
         return 0;
     }
     void SaveRestoreState(fl::Stream* stream,fl::Switch save)override{
         if(!stream)return;
-        Saved state;V5Tail old{};WaveState waves{};RepeatState extra{};fl::ByteCount n=0;
+        Saved state;V5Tail old{};WaveState waves{};RepeatState extra{};ShapeState shape{};fl::ByteCount n=0;
         if(save){
             state.run=requested?1u:0u;
             state.number=uint32_t(lane.load());
@@ -216,6 +270,9 @@ struct Processor:fl::Effect {
                 state.values[i]=uint32_t(std::lround(knobs.getFor(sml::listed[i],sml::Wave::Random)*65536.));
             waves.capture(knobs);
             extra.repeat=knobs.get(sml::Repeat)>.5;
+            shape.shape=uint32_t(std::lround(knobs.get(sml::WaveShape)*65536.));
+            shape.steps=uint32_t(std::lround(knobs.get(sml::Steps)*24.));
+            shape.legacyOrigin=knobs.getFor(sml::LegacyOrigin,sml::Wave::Random)>.5;
             {
                 std::lock_guard<std::mutex> hold(stateLock);
                 state.outputs=outputCount.load();
@@ -223,9 +280,11 @@ struct Processor:fl::Effect {
             }
             if(waves.needed())state.version=6;
             if(extra.repeat)state.version=7;
+            if(shape.needed(waves.form))state.version=8;
             if(fl::failed(stream->Write(&state,sizeof state,&n))||n!=sizeof state)return;
             if(state.version>=6&&(fl::failed(stream->Write(&waves,sizeof waves,&n))||n!=sizeof waves))return;
-            if(state.version==7&&(fl::failed(stream->Write(&extra,sizeof extra,&n))||n!=sizeof extra))return;
+            if(state.version>=7&&(fl::failed(stream->Write(&extra,sizeof extra,&n))||n!=sizeof extra))return;
+            if(state.version>=8&&(fl::failed(stream->Write(&shape,sizeof shape,&n))||n!=sizeof shape))return;
             if(waves.legacy)stream->Write(&old,sizeof old,&n);
             return;
         }
@@ -234,14 +293,15 @@ struct Processor:fl::Effect {
         if(fl::failed(stream->Read(&state.magic,4,&n))||n!=4)return;
         if(state.magic<=1){
             waves.load(knobs);
-            knobs.set(sml::Repeat,0.);
+            knobs.set(sml::Repeat,0.);knobs.set(sml::WaveShape,.5);knobs.set(sml::Steps,0.);
+            knobs.setFor(sml::LegacyOrigin,0.,sml::Wave::Random);
             restoreOutputs(1);++revision;armed=false;publish=true;
             requested=state.magic==1;return;
         }
         auto *tail=reinterpret_cast<unsigned char*>(&state)+sizeof state.magic;
         constexpr fl::ByteCount body=offsetof(Saved,number)-sizeof(state.magic);
         if(state.magic!=Saved{}.magic||fl::failed(stream->Read(tail,body,&n))||
-           n!=body||(state.version<1||state.version>7)||state.run>1)return;
+           n!=body||(state.version<1||state.version>8)||state.run>1)return;
         if(state.version>=2){
             if(fl::failed(stream->Read(&state.number,4,&n))||n!=4||
                (state.number!=UINT32_MAX&&state.number>=Slots::max))return;
@@ -270,12 +330,15 @@ struct Processor:fl::Effect {
         }
         if(state.version>=6){
             if(fl::failed(stream->Read(&waves,sizeof waves,&n))||n!=sizeof waves||!waves.valid(state.outputs))return;
-            if(state.version==7&&(fl::failed(stream->Read(&extra,sizeof extra,&n))||n!=sizeof extra||extra.repeat>1))return;
+            if(state.version>=7&&(fl::failed(stream->Read(&extra,sizeof extra,&n))||n!=sizeof extra||extra.repeat>1))return;
+            if(state.version>=8&&(fl::failed(stream->Read(&shape,sizeof shape,&n))||n!=sizeof shape||!shape.valid()))return;
             if(waves.legacy&&(fl::failed(stream->Read(&old,sizeof old,&n))||n!=sizeof old||!old.valid()))return;
         }
         for(int i=0;i<sml::originalCount;i++)knobs.setFor(sml::listed[i],state.values[i]/65536.,sml::Wave::Random);
         waves.load(knobs);
         knobs.set(sml::Repeat,extra.repeat);
+        knobs.set(sml::WaveShape,shape.shape/65536.);knobs.set(sml::Steps,shape.steps/24.);
+        knobs.setFor(sml::LegacyOrigin,state.version>=8?shape.legacyOrigin:ShapeState::oldConvention(waves.form),sml::Wave::Random);
         if(state.number<Slots::max)renumber(int(state.number));
         restoreOutputs(state.outputs,(state.version==5||waves.legacy)?&old:nullptr);
         ++revision;armed=false;publish=true;
@@ -309,18 +372,24 @@ struct Processor:fl::Effect {
         return int(std::lround(result*65536.));
     }
     void NewTick()override{
+        const auto seq=presetSequence.load(std::memory_order_acquire);
+        if(seq&1u)return;
         if(!requested.load()||!enabled.load()||knobs.get(sml::Bypass)>.5){
+            if(previewRemaining.load(std::memory_order_relaxed)>0.)previewRemaining=0.;
             previous=-1;wasRepeating=false;
             armed.store(false,std::memory_order_release);
             status.store(RunState::Stopped,std::memory_order_release);
             return;
         }
         unsigned rev=revision.load();
-        if(previousRevision!=rev){motion={};previousRevision=rev;previous=-1;wasRepeating=false;}
         const auto snapshot=knobs.snapshot();
+        std::atomic_thread_fence(std::memory_order_acquire);
+        if(seq!=presetSequence.load(std::memory_order_relaxed))return;
+        if(previousRevision!=rev){motion={};previousRevision=rev;previous=-1;wasRepeating=false;}
+        bool waveChange=false;
         if(snapshot!=priorKnobs){
             priorKnobs=snapshot;tickConfig=sml::Config(snapshot);
-            if(tickConfig.wave!=motion.oldWave)previous=-1;
+            waveChange=tickConfig.wave!=motion.oldWave;
         }
         const auto& cfg=tickConfig;
         const double tempo=lastBpm.load(),bar=lastBar.load(),spt=samplesPerTick.load();
@@ -346,7 +415,7 @@ struct Processor:fl::Effect {
         }else{
             if(locked)notify(fl::MixingTime,0,Word(&time));
             const double beat=locked?SyncClock::position(time.t,resolution,spt,
-                                                        cfg.smooth<=0.&&sml::hardEdges(cfg.wave)):0.;
+                                                        cfg.smooth<=0.&&sml::hardEdges(cfg.wave,cfg.legacyOrigin)):0.;
             const double wrap=locked&&motion.wasLocked?
                 SyncClock::wrapLength(motion.priorBeat,beat,resolution):0.;
             signal=motion.step(cfg,delta,beat,tempo,bar,locked,moved,retrigger.load(),wrap,0.,beat);
@@ -356,14 +425,23 @@ struct Processor:fl::Effect {
         if(!std::isfinite(signal))return;
         int v=std::clamp(int(std::lround(65536.*signal)),0,65536);
         const double now=clock.now()+delta;
-        const int level=sml::Scope::level(signal);
-        if(previous<0){scope.clear();displayedWave.store(cfg.wave,std::memory_order_relaxed);}
-        scope.write(now,level,sml::Scope::granularity(cfg.hz(tempo,bar),cfg.wave));
+        const int sample=sml::Scope::code(cfg,cfg.hz(tempo,bar),signal);
+        // A wave change is a boundary in the same time series. Only a new
+        // run or a state restore discards the earlier three seconds.
+        if(previous<0)scope.clear();
+        scope.write(now,sample);
         clock.seconds.store(now,std::memory_order_relaxed);
-        displayValue.store(v,std::memory_order_relaxed);
         status.store(RunState::Running,std::memory_order_release);armed.store(true,std::memory_order_release);
+        if(!transport){
+            double left=previewRemaining.load(std::memory_order_relaxed);
+            if(left>0.&&previewRemaining.compare_exchange_strong(left,std::max(0.,left-delta))){
+                // Keep the same clock, scope history and sequence. Force the
+                // first valid value out even if it is a held constant.
+                previous=v;publish=true;return;
+            }
+        }
         // A new target needs an initial value even at Rate 0 or under Hold.
-        if((publish.load(std::memory_order_relaxed)&&publish.exchange(false,std::memory_order_relaxed))||v!=previous||resync){
+        if((publish.load(std::memory_order_relaxed)&&publish.exchange(false,std::memory_order_relaxed))||v!=previous||resync||waveChange){
             previous=v;
             const unsigned count=outputCount.load(std::memory_order_acquire);
             for(unsigned j=0;j<count;++j)host->OnControllerChanged(tag,j,v);

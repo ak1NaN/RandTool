@@ -8,8 +8,8 @@ static void history(){
     using sml::Scope;
     Scope s;unsigned long long t=0;
     assert(sizeof s<=4128);
-    // Probe every wrap of the 20-bit millisecond counter in a 12 hour run.
-    for(unsigned long long wrap=1;wrap<=42;wrap++){
+    // Probe every wrap of the 15-bit millisecond counter in a 12 hour run.
+    for(unsigned long long wrap=1;wrap<=1319;wrap++){
         s.clear();
         const auto center=wrap*(Scope::mask+1ull);
         for(int i=-1000;i<1000;i++){
@@ -31,7 +31,7 @@ static void history(){
             assert(x==1999&&vertices<=2*Scope::capacity+3&&right==0.);
         }
     }
-    std::puts("PASS  12-bit scope, 42 clock wraps, bounded memory and vertex count");
+    std::puts("PASS  12-bit scope, 1319 clock wraps, bounded memory and vertex count");
 }
 static void many(Factory make){
     using namespace sml;
@@ -116,7 +116,7 @@ static void competing(Factory make){
     Host h{};Handle a(make(&h,30));auto* f=a.get();
     start(f);
     const Record classic=dump(f);set(f,Waveform,8192);
-    const Record newer=dump(f);assert(classic.size()==76&&newer.size()==156);
+    const Record newer=dump(f);assert(classic.size()==76&&newer.size()==172);
     std::atomic<bool> ready{false},finish{false};
     std::thread mix([&]{
         ready.store(true);
@@ -131,7 +131,7 @@ static void competing(Factory make){
         if(i%41==0)set(f,Repeat,(i&1)?65536:0);
         if(i%29==0){
             auto s=dump(f);
-            assert(s.size()==76||s.size()==156||s.size()==160);
+            assert(s.size()==76||s.size()==156||s.size()==160||s.size()==172);
         }
     }
     finish.store(true);mix.join();
